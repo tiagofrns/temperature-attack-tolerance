@@ -1,0 +1,57 @@
+name: shiftseal
+
+x-service: &service
+  image: shiftseal-baseline:local
+  pull_policy: never
+
+services:
+  storage:
+    <<: *service
+    build: ./apps
+    command: python storage.py
+    environment:
+      DB_PATH: /data/readings.db
+    volumes:
+      - readings:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5002/stats', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  ingestion:
+    <<: *service
+    command: python ingestion.py
+    environment:
+      STORAGE_URL: http://storage:5002
+    depends_on:
+      storage:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 5001), timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  sensor:
+    <<: *service
+    command: python sensor.py
+    environment:
+      INGESTION_URL: http://ingestion:5001/ingest
+    depends_on:
+      ingestion:
+        condition: service_healthy
+
+  analytics:
+    <<: *service
+    command: python analytics.py
+    environment:
+      STORAGE_URL: http://storage:5002
+    depends_on:
+      storage:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5003:5003"
+
+volumes:
+  readings:
