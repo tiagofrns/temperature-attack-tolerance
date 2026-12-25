@@ -1,6 +1,6 @@
-# ShiftSeal
+# SSLE Project 2 | Attack Tolerance in Temperature Monitoring
 
-ShiftSeal explores how a temperature monitoring service can keep serving
+This project explores how a temperature monitoring service can keep serving
 correct readings while switching between implementations and rejecting
 untrusted container updates. This is the second project for Large-Scale
 Systems Security (SSLE).

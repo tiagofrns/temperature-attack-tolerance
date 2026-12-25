@@ -1,7 +1,7 @@
-name: shiftseal
+name: temperature-attack-tolerance
 
 x-service: &service
-  image: shiftseal-baseline:local
+  image: temperature-attack-tolerance-baseline:local
   pull_policy: never
 
 services:
