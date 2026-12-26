@@ -1,0 +1,45 @@
+#!/bin/bash
+# Keep the deployment and the local, read-only Grafana datasource in sync.
+set -euo pipefail
+cd "$(dirname "$0")"
+kubectl() { ../../infra/incus/bin/incus exec k3s-master -- k3s kubectl -n ssle "$@"; }
+[[ $(kubectl get service analytics -o jsonpath='{.spec.selector.app}') == mtd-proxy ]] || {
+ echo 'Ativa primeiro o proxy com ./infra/incus/proxy random' >&2
+ exit 1
+}
+if [[ -z $(kubectl get secret mtd-dashboard --ignore-not-found -o name) ]]; then
+ python3 -c 'import json,secrets
+print(json.dumps({"apiVersion":"v1","kind":"Secret","metadata":{"name":"mtd-dashboard"},
+                  "stringData":{"token":secrets.token_hex(32)}}))' | kubectl create -f -
+fi
+MTD_DASHBOARD_TOKEN=$(kubectl get secret mtd-dashboard -o jsonpath='{.data.token}' | base64 -d)
+[[ $MTD_DASHBOARD_TOKEN =~ ^[0-9a-f]{64}$ ]] || exit 1
+check() {
+ printf 'Authorization: Bearer %s\n' "$MTD_DASHBOARD_TOKEN" |
+  curl -H @- --noproxy '*' -fsS --max-time 4 http://10.171.72.74:30503/mtd -o /dev/null
+}
+if ! check 2>/dev/null; then
+ mode=$(kubectl get deploy mtd-proxy -o json | python3 -c '
+import json,sys
+env={v["name"]:v.get("value") for v in json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0]["env"]}
+print(env.get("ANALYTICS_BACKEND") or env["MTD_MODE"])')
+ ../../infra/incus/proxy "$mode"
+ check
+fi
+if [[ ! -e .env ]]; then
+ (umask 077; printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env)
+fi
+python3 dashboard.py
+docker compose run --rm --no-deps --entrypoint sh grafana -ec '
+ install_plugin() {
+  file=/var/lib/grafana/plugins/$1/plugin.json
+  if ! test -r "$file" || ! grep -Eq "\"version\":[[:space:]]*\"$2\"" "$file"; then
+   grafana cli --pluginsDir /var/lib/grafana/plugins plugins install "$1" "$2"
+  fi
+ }
+ install_plugin yesoreyeram-infinity-datasource 4.1.9
+ install_plugin marcusolsson-dynamictext-panel 6.3.1'
+export MTD_DASHBOARD_TOKEN
+docker compose up -d --wait --wait-timeout 150
+curl -fsS --noproxy '*' http://127.0.0.1:3000/api/dashboards/uid/ssle-mtd |
+ python3 -c 'import json,sys; print("http://127.0.0.1:3000"+json.load(sys.stdin)["meta"]["url"]+"?kiosk&theme=light")'

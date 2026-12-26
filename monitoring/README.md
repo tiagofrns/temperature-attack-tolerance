@@ -1,5 +1,24 @@
 # Monitoring and verification
 
+## Grafana no Ubuntu
+
+O [painel do proxy](http://127.0.0.1:3000/d/ssle-mtd/ssle-mtd-request-flow?kiosk&theme=light) usa o K3s do projeto Incus `ssle-p1`. É independente do Compose de testes. Com os nós e o proxy ativos, executa na raiz de `proj2`:
+
+```sh
+./monitoring/grafana/start
+```
+
+O primeiro arranque cria uma credencial de leitura em `ssle/mtd-dashboard` e, se necessário, reinstala o proxy no modo atual. Requer as ferramentas de [instalação do proxy](../infra/incus/README.md), Python 3, OpenSSL e Docker Compose. O Grafana corre no Ubuntu e só publica a porta em `127.0.0.1:3000`. Qualquer utilizador local pode consultar o painel e as fontes de dados como Viewer. A palavra-passe de administração fica em `monitoring/grafana/.env`, excluído do Git. O acesso entre Grafana e K3s usa HTTP na rede privada do laboratório. Não exponhas estas portas na Internet.
+
+- A cada 2 s, o Infinity consulta `GET /mtd` com um token. O Business Text desenha o último pedido concluído. A consulta não gera pedidos a `/average`. Os dois gráficos abaixo da tabela consultam o Prometheus do Incus, com recolha a cada 15 s e uma janela de visualização de cinco minutos.
+- **Active backend** usa `mtd_backend_active` quando o alvo `analytics` está acessível. Cada segmento azul mostra a variante observada na recolha. O instante exato de uma troca está em **Rotations**. O gráfico pode omitir mudanças entre recolhas.
+- **Client latency** apresenta a média e o percentil 95 estimado das consultas do cliente de monitorização em janelas móveis de um minuto. A média usa a soma das durações dividida pela contagem. O p95 usa os intervalos do histograma `client_request_duration_seconds`. Estes tempos incluem a comunicação com o proxy e excluem a leitura da referência.
+- A linha superior mostra a rota atual. Clica na imagem para ver a referência completa e o ID recolhido no K3s quando o proxy foi instalado. Cada processo usa uma configuração fixa. Se substituíres uma imagem fora do script, volta a executar `./infra/incus/proxy` com o modo pretendido. A associação não identifica o pod por pedido nem comprova a assinatura.
+- Em **Requests**, seleciona uma linha para fixar o diagrama. O destino indica a tentativa final, mesmo em caso de falha. Uma seta na tabela indica uma segunda tentativa. A duração é medida no proxy. A média é a devolvida pelo Analytics, sem validação do cliente neste painel. A ligação ao Storage é inferida dos campos de cache da resposta.
+- Em **Rotations**, consulta a origem, o destino e o motivo. Os totais por implementação contam as respostas do Analytics na janela de pedidos. O proxy retém em memória os últimos 180 pedidos GET e 24 mudanças. Reiniciar o pod limpa esta janela. Em modo direto ou sem um pod pronto, a fonte fica indisponível.
+
+Para alterar o desenho, edita [panel.js](grafana/panel.js) e [panel.css](grafana/panel.css), executa `python3 monitoring/grafana/dashboard.py` e atualiza o navegador após a leitura periódica do ficheiro pelo Grafana. Para parar apenas o Grafana, usa `docker compose -f monitoring/grafana/compose.yaml stop`. Para voltar a ligar usa `./monitoring/grafana/start`.
+
 ## Incus and K3s
 
 Use `python3 monitoring/check.py --incus` from the repository root for the

@@ -1,0 +1,53 @@
+.ssle-route {
+  --ink:#24282e; --dim:#59616b; --line:#d6dbe0; --route:#225e93;
+  --mono:ui-monospace,Consolas,"Liberation Mono",monospace;
+  color:var(--ink); background:white; font:15px/1.45 Arial,sans-serif;
+  font-variant-numeric:tabular-nums; height:544px;
+  display:flex; flex-direction:column; max-width:1370px; margin:auto; padding:0 12px;
+}
+.ssle-route button {font:inherit;background:none;border:0;color:inherit;padding:0;cursor:pointer}
+.ssle-route button:focus-visible {outline:1px solid var(--ink);outline-offset:-1px}
+.ssle-route :is(.topline,.tabs) {display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.ssle-route .topline {padding:9px 36px 15px 0;border-bottom:1px solid var(--line);gap:16px}
+.ssle-route .topline strong {font-weight:600;font-size:16px}
+.ssle-route .image,.ssle-route .full-id {font:14px/1.5 var(--mono);overflow-wrap:anywhere}
+.ssle-route .image:hover {text-decoration:underline}
+.ssle-route .full-id {user-select:text;padding:6px 0;color:var(--dim);font-size:13px}
+.ssle-route .time,.ssle-route .tabs span {font-size:14px;margin-left:auto;color:var(--dim)}
+.ssle-route .warn {color:#963e1a}
+.ssle-route .drawing {overflow:auto;flex:none}
+.ssle-route .flow {display:block;width:100%;height:227px;min-width:730px;margin:6px auto}
+.ssle-route .old {--route:#727a82}
+.ssle-route .failed {--route:#963e1a}
+.ssle-route .node rect {fill:white;stroke:#a8afb7;stroke-width:1}
+.ssle-route .node text {font:600 16px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+.ssle-route text.desc {font:14px Arial,sans-serif;fill:var(--dim)}
+.ssle-route .link {fill:none;stroke:#bfc5cb;stroke-width:1.1}
+.ssle-route .node.used rect {stroke:#5e6975}
+.ssle-route .backend.used rect {fill:#f1f6fb;stroke:var(--route);stroke-width:1.5}
+.ssle-route .link.used {stroke:var(--route);stroke-width:2}
+.ssle-route .tabs {height:42px;border-bottom:1px solid #aeb5bd;flex:none}
+.ssle-route .tabs button {height:100%;border-bottom:2px solid transparent;color:var(--dim)}
+.ssle-route .tabs button:hover,.ssle-route .tabs [aria-pressed=true] {color:var(--ink)}
+.ssle-route .tabs [aria-pressed=true] {border-color:var(--ink);font-weight:bold}
+.ssle-route .tabs .resume {text-decoration:underline}
+.ssle-route .sheet {min-height:0;display:flex;flex-direction:column;overflow:auto}
+.ssle-route .records {min-height:0;overflow:auto;scrollbar-color:#b4bac2 transparent;scrollbar-width:thin}
+.ssle-route .record {display:grid;align-items:center;text-align:left;width:100%;min-width:910px;
+  grid-template-columns:1.2fr 1.27fr 1.17fr 3fr .62fr 1fr 1fr;gap:10px;height:36px;padding:0 12px;
+  font-size:14px;border-bottom:1px solid #e1e4e8;white-space:nowrap;flex:none}
+.ssle-route .rotations .record {grid-template-columns:1.2fr 1.2fr 1.2fr 3fr 1.3fr}
+.ssle-route .requests .record span:nth-last-child(-n+3) {text-align:right}
+.ssle-route .heading {font-weight:600;background:#f4f5f6}
+.ssle-route .record>span {overflow:hidden;text-overflow:ellipsis}
+.ssle-route .record:not(.heading) span:nth-child(4),
+.ssle-route .requests .record:not(.heading) span:nth-child(2) {font:13px var(--mono)}
+.ssle-route button.record:hover {background:#f5f6f7}
+.ssle-route .record[aria-pressed=true] {background:#ebf2f8}
+@media (max-width:1020px) {
+  .ssle-route {padding:0}
+  .ssle-route .records {min-width:910px}
+  .ssle-route .tabs {height:auto;min-height:42px;gap:12px}
+  .ssle-route .tabs button {height:36px}
+  .ssle-route .time {margin:0}
+}

@@ -12,7 +12,7 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 | --- | --- | --- |
 | MTD | `static`, `round-robin` e `random`, sondas e recuperação automática | Medir os pedidos afetados e o tempo de recuperação sob carga |
 | Cadeia de fornecimento | Imagens locais identificadas pelo runtime | Verificar assinaturas com Cosign antes de admitir uma imagem |
-| Monitorização | Prometheus, Alertmanager, Wazuh, eventos JSON e métricas MTD | Resolver a limitação de disco do Wazuh e visualizar a rotação no Grafana |
+| Monitorização | Prometheus, Alertmanager, Wazuh e diagrama MTD no Grafana | Resolver a limitação de disco do Wazuh e medir o desempenho |
 | Desempenho | Referência direta, proxy fixo, trocas manuais e validação funcional da rotação | Comparar os três modos com a mesma carga e os mesmos dados |
 
 **Próximo passo.** Quantificar o efeito de uma falha de uma variante durante a rotação. Preparar depois a admissão de imagens assinadas com Cosign. O proxy já decide entre as variantes saudáveis. Ainda falta verificar a origem das imagens antes da instalação.
@@ -34,8 +34,10 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 
 - [ ] Rever a ocupação do disco antes de acrescentar Loki. Em 26 de dezembro, o indexador do Wazuh mostrava 90% de ocupação e `cluster.blocks.create_index=true`. Confirmar que volta a ser possível criar índices após recuperar espaço.
 
-- [ ] Adicionar Grafana, Loki e Grafana Alloy ao Compose. Configurar automaticamente as fontes de dados e os painéis a partir de ficheiros versionados. Limitar a retenção dos logs e verificar o espaço ocupado.
-- [ ] Criar o primeiro painel com a média esperada e observada, erros, pedidos por segundo, latência p95, CPU e memória. Partir das [consultas e verificações existentes](monitoring/README.md).
+- [x] Instalar o [Grafana local](monitoring/README.md#grafana-no-ubuntu) com as fontes Prometheus e Infinity e o painel de pedidos configurados por ficheiros.
+- [ ] Avaliar Loki e Alloy para histórico persistente após resolver a limitação de disco. Definir retenção e medir espaço ocupado.
+- [x] Ligar o Prometheus do Incus ao painel. Mostrar a variante ativa por recolha e a latência do cliente (média e p95 estimado em janelas de 1 minuto).
+- [ ] Acrescentar ao painel a média esperada e observada, erros, pedidos por segundo, CPU e memória. Partir das [consultas e verificações existentes](monitoring/README.md).
 - [ ] Definir identificadores para local, máquina, serviço, instância e versão. Documentar a responsabilidade de cada componente e como localizar a origem de um incidente.
 - [x] Medir A antes de introduzir o proxy. Guardar os dados de desempenho no arquivo da cadeira.
 
@@ -78,8 +80,10 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 - [x] Expor `mtd_mode`, `mtd_backend_active`, `mtd_backend_healthy` e `mtd_route_changes_total` no [Prometheus](monitoring/README.md). Confirmar a recolha no K3s.
 - [ ] Propagar o ID também no Flask e correlacionar os eventos do cliente, proxy e serviços. Confirmar a instância que respondeu e o digest da imagem em execução por pedido. Associar o resultado da validação.
 - [ ] Enviar os eventos JSON para Loki através do Alloy. Guardar IDs de pedido e digests nos campos dos eventos. Usar etiquetas com poucos valores, como serviço, implementação e ambiente.
-- [ ] **Grafana Canvas:** destacar o percurso `Cliente → Proxy → Flask / Go / Rust → Storage`. Distinguir visualmente a rota configurada do último pedido concluído. Assinalar uma resposta em cache quando não houver leitura do Storage.
-- [ ] **MTD:** apresentar a implementação ativa, a distribuição de pedidos, a duração das trocas e uma linha temporal das rotações. Permitir selecionar um pedido e confirmar a imagem que respondeu.
+- [x] Mostrar no [Grafana](http://127.0.0.1:3000/d/ssle-mtd/ssle-mtd-request-flow?kiosk&theme=light) o percurso do último pedido e a imagem da rota ativa. Usar Business Text e SVG com atualização de 2 s. Indicar cache segundo a resposta do Analytics.
+- [x] Selecionar pedidos individuais e consultar a imagem configurada, o estado HTTP, a duração, a média e as últimas rotações. Manter 180 pedidos e 24 mudanças em memória.
+- [x] Comparar 180 pedidos do painel com o JSON do proxy, incluindo transições entre variantes. Conferir os três IDs de imagem com os pods do K3s.
+- [ ] Medir a duração das trocas sob carga e confirmar a leitura do Storage por correlação de eventos.
 - [ ] **Supply chain:** mostrar imagem candidata, versão, digest abreviado, decisão do Cosign, motivo da rejeição e alternativa mantida. Mostrar a verificação no momento da atualização, fora do percurso HTTP.
 - [ ] **Desempenho:** alinhar as rotações e rejeições com os gráficos da secção 1. Acrescentar alertas para falta de alternativas saudáveis e rejeição de imagens. Testar a entrega e a resolução no Alertmanager.
 

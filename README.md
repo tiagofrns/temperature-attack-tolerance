@@ -11,6 +11,10 @@ Cliente ──→ Proxy Go ─────┼─ Go ────┼──→ Sto
 
 [Arquitetura](docs/architecture.md) · [K3s e Incus](infra/incus/README.md) · [Monitorização](monitoring/README.md) · [Tarefas](TODO.md)
 
+## Acompanhar os pedidos no Grafana
+
+Com o proxy do K3s ativo, executa `./monitoring/grafana/start` e abre o [diagrama em direto](http://127.0.0.1:3000/d/ssle-mtd/ssle-mtd-request-flow?kiosk&theme=light). Seleciona uma linha em **Requests** para rever o percurso. O topo continua a mostrar a imagem ativa. Em **Rotations** consulta a hora e o motivo de cada troca. Os gráficos do Prometheus mostram o histórico da rota e a latência do cliente. [Funcionamento e limites](monitoring/README.md#grafana-no-ubuntu).
+
 ## Ver o proxy do laboratório
 
 No Ubuntu, consulta a [média no K3s](http://10.171.72.74:30503/average) ou usa o terminal para ver também os cabeçalhos.

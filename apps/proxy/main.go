@@ -87,6 +87,9 @@ type attempt struct {
 	pool     *pool
 	selected choice
 	count    int
+	first    string
+	source   string
+	value    json.RawMessage
 }
 
 func (a *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -129,6 +132,7 @@ func (a *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 			res.Body.Close()
 		}
 		a.pool.log.Warn("retry", "request_id", req.Header.Get("X-Request-ID"), "from", r.backend, "to", next.backend, "reason", reason)
+		a.first = r.backend
 		a.selected = next
 	}
 }
@@ -146,6 +150,14 @@ func (a *attempt) prepare(res *http.Response, path string) error {
 		var v reading
 		if json.Unmarshal(data, &v) != nil || !v.valid() {
 			return errors.New("invalid average response")
+		}
+		a.value = v.Value
+		a.source = "storage"
+		if *v.Cached {
+			a.source = "cache"
+		}
+		if *v.Fallback {
+			a.source = "fallback"
 		}
 	} else if path == "/metrics" {
 		data = append(data, []byte("\n"+a.pool.metrics())...)
@@ -174,6 +186,9 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	switch req.URL.Path {
+	case "/mtd":
+		p.dashboard(w, req)
+		return
 	case "/livez":
 		w.WriteHeader(200)
 		return
@@ -200,6 +215,9 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		unavailable(w)
+		if req.Method == "GET" && req.URL.Path == "/average" {
+			p.record(event{ID: id, Backend: "none", Status: 503, Duration: float64(time.Since(start).Microseconds()) / 1000})
+		}
 		p.log.Warn("request", "request_id", id, "path", req.URL.Path, "status", 503, "selection", p.mode, "backend", "none")
 		return
 	}
@@ -245,10 +263,15 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	proxy.ServeHTTP(out, req.WithContext(ctx))
 	if req.URL.Path == "/average" || out.status >= 500 {
 		r := a.selected
+		responded := out.Header().Get("X-MTD-Backend") == r.backend
+		duration := float64(time.Since(start).Microseconds()) / 1000
+		if req.Method == "GET" && req.URL.Path == "/average" {
+			p.record(event{ID: id, Backend: r.backend, First: a.first, Responded: responded, Status: out.status, Duration: duration, Value: a.value, Source: a.source})
+		}
 		p.log.Info("request", "request_id", id, "method", req.Method, "path", req.URL.Path,
 			"backend", r.backend, "selection", p.mode, "target", r.target.Host, "attempts", a.count,
 			"backend_image", r.image, "backend_image_id", r.imageID,
-			"upstream_responded", out.Header().Get("X-MTD-Backend") == r.backend,
-			"status", out.status, "duration_ms", float64(time.Since(start).Microseconds())/1000)
+			"upstream_responded", responded, "source", a.source,
+			"status", out.status, "duration_ms", duration)
 	}
 }

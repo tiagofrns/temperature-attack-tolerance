@@ -40,6 +40,9 @@ spec:
           env:
             - name: MTD_MODE
               value: __MODE__
+            - name: MTD_DASHBOARD_TOKEN
+              valueFrom:
+                secretKeyRef: {name: mtd-dashboard, key: token, optional: true}
             - name: STORAGE_URL
               value: http://storage:5002
             # One origin and image identity per installed variant.

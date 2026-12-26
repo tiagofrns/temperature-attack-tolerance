@@ -1,0 +1,23 @@
+apiVersion: 1
+datasources:
+  - name: Prometheus Incus
+    uid: ssle-prom
+    type: prometheus
+    access: proxy
+    url: http://10.171.72.21:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 15s
+  - name: MTD
+    uid: ssle-route
+    type: yesoreyeram-infinity-datasource
+    access: proxy
+    editable: false
+    jsonData:
+      auth_method: bearerToken
+      allowedHosts:
+        - http://10.171.72.74:30503
+      timeoutInSeconds: 3
+    secureJsonData:
+      bearerToken: $MTD_DASHBOARD_TOKEN

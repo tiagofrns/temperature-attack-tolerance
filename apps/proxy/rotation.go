@@ -52,6 +52,9 @@ type choice struct {
 }
 
 type pool struct {
+	token   string
+	events  history[event]
+	changes history[change]
 	mode    string
 	storage string
 	log     *slog.Logger
@@ -66,7 +69,8 @@ type pool struct {
 
 func configure(log *slog.Logger, transport http.RoundTripper) (*pool, error) {
 	p := &pool{
-		mode: os.Getenv("MTD_MODE"), active: -1, log: log,
+		token: os.Getenv("MTD_DASHBOARD_TOKEN"),
+		mode:  os.Getenv("MTD_MODE"), active: -1, log: log,
 		storage: os.Getenv("STORAGE_URL"), switches: make(map[string]int),
 		client: &http.Client{
 			Transport:     transport,
@@ -182,6 +186,9 @@ func (p *pool) selectLocked(reason string) {
 		to = p.entries[p.active].route.backend
 	}
 	p.switches[reason]++
+	if p.token != "" {
+		p.changes.add(change{time.Now().UnixMilli(), from, to, reason}, 24)
+	}
 	p.log.Info("route_change", "selection", p.mode, "from", from, "to", to, "reason", reason)
 }
 
