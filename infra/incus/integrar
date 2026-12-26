@@ -1,5 +1,5 @@
 #!/bin/bash
-# Atualiza apenas os dois serviços partilhados com o Compose.
+# Atualiza Analytics, cliente, regras de monitorização e proxy do projeto 2.
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$PWD/bin:$PATH"
@@ -20,14 +20,7 @@ id=$(docker image inspect --format '{{.Id}}' "$local_image")
 matches_source "$id"
 tag="ssle-proj2:${id:7:16}"
 image="docker.io/library/$tag"
-docker image tag "$id" "$tag"
-for node in k3s-master k3s-node1; do
- if ! incus exec "$node" -- k3s crictl inspecti -o go-template --template '{{.status.id}}' "$image" 2>/dev/null | grep -Fx "$id" >/dev/null; then
-  echo "A importar $tag em $node"
-  docker image save "$tag" | incus exec "$node" -- k3s ctr images import --no-unpack - >/dev/null
- fi
- incus exec "$node" -- k3s crictl inspecti -o go-template --template '{{.status.id}}' "$image" | grep -Fx "$id"
-done
+bin/import-image "$id" "$tag"
 
 # Conserva as sondas, volumes, limites e a referência ao Storage do laboratório.
 declare -A before
@@ -50,5 +43,6 @@ for name in analytics temperature-client; do
 done
 trap - ERR
 echo "Analytics e cliente usam $image"
-incus file push "$root/monitoring/alerts.yml" prometheus-container/root/project2-alerts.yml
-incus exec prometheus-container -- python3 - <install/project2-rules.py
+incus file push "$root/monitoring/config/alerts.yml" prometheus-container/root/project2-alerts.yml
+incus exec prometheus-container -- python3 - <bin/project2-rules.py
+./proxy

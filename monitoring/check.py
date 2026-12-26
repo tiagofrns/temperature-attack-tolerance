@@ -54,7 +54,7 @@ def check_incus():
 
 
 def check(fixed):
-    services = {"analytics", "ingestion", "storage"}
+    services = {"analytics-flask", "ingestion", "storage"}
     if not fixed:
         services.add("sensor")
     expected = {"analytics:5003", "client:8002", "health-exporter:8000",

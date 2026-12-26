@@ -1,6 +1,10 @@
 **
 !apps/
-!apps/*.py
+!apps/analytics/
+!apps/analytics/flask/
+!apps/analytics/flask/analytics.py
+!apps/pipeline/
+!apps/pipeline/*.py
 !apps/requirements.txt
 !apps/Dockerfile
 !monitoring/

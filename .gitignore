@@ -1,5 +1,5 @@
 # Course handout
-/Project2.pdf
+/docs/Project2.pdf
 
 # Local Python and SQLite state
 __pycache__/
@@ -19,3 +19,6 @@ __pycache__/
 *.pem
 *.p12
 secrets/
+
+# Local Rust builds
+/apps/analytics/rust/target/

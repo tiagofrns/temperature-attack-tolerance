@@ -1,0 +1,96 @@
+#!/bin/bash
+# Keep the original Service, DNS name and NodePort across the A/B experiments.
+set -euo pipefail
+cd "$(dirname "$0")"
+export PATH="$PWD/bin:$PATH"
+kubectl() { incus exec k3s-master -- k3s kubectl -n ssle "$@"; }
+backend=${1:-flask}
+if (( $# > 1 )); then echo "Usa ./infra/incus/proxy [flask|go|rust|direto]" >&2; exit 2; fi
+case "$backend" in
+ flask|direto) deployment=analytics;;
+ go|rust) deployment="analytics-$backend";;
+ *) echo "Usa ./infra/incus/proxy [flask|go|rust|direto]" >&2; exit 2;;
+esac
+import_local() {
+ local name=$1 id tag
+ id=$(docker image inspect --format '{{.Id}}' "$name:local")
+ tag="$name:${id:7:16}"
+ bin/import-image "$id" "$tag" >&2
+ echo "docker.io/library/$tag"
+}
+before=$(kubectl get service analytics -o jsonpath='{.spec.selector.app}')
+case "$before" in
+ analytics|mtd-proxy) ;;
+ *) echo "Seletor desconhecido em ssle/analytics. Alteração cancelada." >&2; exit 1;;
+esac
+if [[ $deployment == analytics ]]; then
+ kubectl rollout status deployment/analytics --timeout=90s
+fi
+case "$backend" in
+ flask|go|rust)
+  target=mtd-proxy
+  ../../apps/proxy/build.sh
+  proxy_image=$(import_local ssle-mtd-proxy)
+  if [[ "$backend" != flask ]]; then
+   ../../apps/analytics/build.sh "$backend"
+   image=$(import_local "ssle-$deployment")
+   kubectl get deployment analytics -o json | python3 -c '
+import json, sys
+from pathlib import Path
+env = {v["name"]: v.get("value") for v in json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0]["env"]}
+manifest = Path("../k8s/analytics.yaml").read_text()
+values = {"SERVICE": sys.argv[1], "IMAGE": sys.argv[2],
+          "ENABLED": env.get("ANALYTICS_RATE_LIMIT_ENABLED", "true"),
+          "LIMIT": env.get("ANALYTICS_RATE_LIMIT_PER_SECOND", "5")}
+for key, value in values.items():
+    manifest = manifest.replace("__"+key+"__", json.dumps(value))
+print(manifest)' "$deployment" "$image" | kubectl apply -f -
+   kubectl rollout status "deployment/$deployment" --timeout=120s
+  fi
+  image=$(kubectl get deployment "$deployment" -o jsonpath='{.spec.template.spec.containers[0].image}')
+  image_id=$(kubectl get pods -l "app=$deployment" -o json | python3 -c '
+import json, sys
+ids = {c["imageID"] for p in json.load(sys.stdin)["items"] if not p["metadata"].get("deletionTimestamp")
+       for c in p["status"].get("containerStatuses", []) if c["name"]==sys.argv[1] and c["ready"]}
+if len(ids) != 1:
+    sys.exit("Não foi possível identificar uma única imagem Analytics ativa.")
+print(ids.pop())' "$deployment")
+  python3 - "$proxy_image" "$backend" "http://analytics-$backend:5003" "$image" "$image_id" <<'PYMANIFEST' | kubectl apply -f -
+import json, sys
+from pathlib import Path
+manifest = Path("../k8s/proxy.yaml").read_text()
+for name, value in zip(("PROXY_IMAGE", "NAME", "URL", "BACKEND_IMAGE", "BACKEND_ID"), sys.argv[1:]):
+    manifest = manifest.replace("__"+name+"__", json.dumps(value))
+print(manifest)
+PYMANIFEST
+  kubectl rollout status deployment/mtd-proxy --timeout=120s
+  ;;
+ direto) target=analytics;;
+ *) exit 2;;
+esac
+select_app() {
+ kubectl patch service analytics --type=merge -p "{\"spec\":{\"selector\":{\"app\":\"$1\"}}}"
+}
+ready() {
+ local headers
+ headers=$(curl --noproxy '*' -fsS -m 3 -D - -o /dev/null http://10.171.72.74:30503/healthz) || return 1
+ if [[ "$target" == mtd-proxy ]]; then
+  grep -iq "^X-MTD-Backend: $backend" <<<"$headers"
+ else
+  ! grep -iq '^X-MTD-Backend:' <<<"$headers"
+ fi
+}
+if [[ "$before" != "$target" ]]; then select_app "$target"; fi
+for i in {1..20}; do
+ if ready; then
+  if [[ "$target" == analytics && -n $(kubectl get deployment mtd-proxy --ignore-not-found -o name) ]]; then
+   kubectl scale deployment/mtd-proxy --replicas=0
+  fi
+  if [[ $target == mtd-proxy ]]; then echo "NodePort 30503 → proxy → $backend"; else echo "NodePort 30503 → Flask direto"; fi
+  exit 0
+ fi
+ sleep 1
+done
+echo "Falha na verificação do NodePort. A repor o seletor $before." >&2
+select_app "$before"
+exit 1

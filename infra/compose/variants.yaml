@@ -1,0 +1,31 @@
+# Use with compose.yaml. The default Compose file runs Flask only.
+x-analytics: &analytics
+  pull_policy: never
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  mem_limit: 128m
+  cpus: 0.5
+  depends_on:
+    storage: {condition: service_healthy}
+  environment:
+    STORAGE_URL: http://storage:5002
+    ANALYTICS_RATE_LIMIT_ENABLED: "${ANALYTICS_RATE_LIMIT_ENABLED:-true}"
+    ANALYTICS_RATE_LIMIT_PER_SECOND: "${ANALYTICS_RATE_LIMIT_PER_SECOND:-5}"
+    GOMAXPROCS: "2"
+
+services:
+  analytics-go:
+    <<: *analytics
+    image: ssle-analytics-go:local
+  analytics-rust:
+    <<: *analytics
+    image: ssle-analytics-rust:local
+  proxy:
+    environment:
+      ANALYTICS_BACKEND: ${ANALYTICS_BACKEND:-flask}
+      BACKEND_URL: http://analytics-${ANALYTICS_BACKEND:-flask}:5003
+      BACKEND_IMAGE: ssle-analytics-${ANALYTICS_BACKEND:-flask}:local
+    depends_on:
+      analytics-go: {condition: service_started}
+      analytics-rust: {condition: service_started}

@@ -6,11 +6,11 @@ Use `python3 monitoring/check.py --incus` from the repository root for the
 recovered cluster. The check queries the lab Prometheus at `10.171.72.21:9090`.
 It expects eight targets, four application health probes, the Kubernetes
 resource exporter, a fresh client measurement and agreement with Storage.
-The recovered database is separate from the Compose reference dataset.
+Each environment has its own SQLite database.
 
-In Incus the scrape interval is 15 seconds. The command `./lab integrar` selects
+In Incus the scrape interval is 15 seconds. The command `./infra/incus/integrar` selects
 `AnalyticsWrongAverage`, `ClientStalled`, `ClientRequestFailed` and
-`ClientValidationUnavailable` from [alerts.yml](alerts.yml). These are visible
+`ClientValidationUnavailable` from [alerts.yml](config/alerts.yml). These are visible
 in [Prometheus](http://10.171.72.21:9090/alerts). The existing Wazuh bridge
 handles only `AnalyticsClientImpact` and `DNSPolicyRejections`.
 
@@ -37,10 +37,17 @@ the physical accuracy of a sensor.
 | `http_error`, `timeout`, `connection_error` | Request failed |
 
 The two additional Storage reads are outside the latency timer but add work to
-Storage. Use the fixed experiment below for comparisons. The client is a probe,
-not a load generator. Compare throughput at controlled offered loads separately.
+Storage. The monitoring client measures availability and accuracy at a low request rate.
 
-Each application container serves its own resource counters on internal port
+The client, health checks and Prometheus use the Go proxy at `analytics:5003`.
+It forwards `/metrics` from the selected implementation. In Compose the resource
+job continues to scrape the Python service at `analytics-flask:8001` even when
+the Go or Rust variant serves the requests. Use the K3s resource exporter for
+the native services, filtering by `app="analytics-go"` or `app="analytics-rust"`.
+Counters and cache state belong to individual processes. Changing targets
+can reset a series or cause a jump in an aggregated rate.
+
+Each Python application container serves its own resource counters on internal port
 8001, reading its private cgroup v2. The CPU counter is cumulative. Memory includes
 cache and is not directly comparable with the previous Kubernetes working set.
 Missing counters set `resource_collection_up` to zero. No Docker socket or host
@@ -65,62 +72,18 @@ quantiles are estimates. Allow enough observations before interpreting them.
 ## Rate limit and client interval
 
 The original five requests per second per IP per Analytics process remain
-enabled by default. Change the budget or disable it explicitly for a controlled
+enabled by default. All three implementations use the proxy peer address as their limiter key, so clients sharing a proxy share a budget. Change the budget or disable it explicitly for a controlled
 capacity experiment. Record the setting in each run. These alternatives apply
 to the live project and recreate only the affected services.
 
 ```sh
-ANALYTICS_RATE_LIMIT_PER_SECOND=20 docker compose up -d analytics
-ANALYTICS_RATE_LIMIT_ENABLED=false docker compose up -d analytics
+ANALYTICS_RATE_LIMIT_PER_SECOND=20 docker compose up -d analytics-flask
+ANALYTICS_RATE_LIMIT_ENABLED=false docker compose up -d analytics-flask
 CLIENT_INTERVAL_SECONDS=1 docker compose up -d client
-docker compose up -d analytics client
+docker compose up -d analytics-flask proxy client
 ```
 
 The final command restores defaults if the shell and `.env` contain no overrides.
 The original `AnalyticsClientImpact` rule requires repeated HTTP 429 responses
 and mean client latency above 100 ms. A separate rule reports rate limiting
 alone. Both route to the local webhook, without activating the Project 1 cache.
-
-## Reproduce the 24 °C reference check
-
-Run all commands from the repository root. The two projects use the same host
-ports, so stop the live project first. Their named volumes are separate.
-Reference Storage seeds 20, 24 and 28 °C in a temporary SQLite database, rejects
-writes and runs without the random sensor. Its client expects 24 °C without
-querying Storage. The original sensor dataset is preserved.
-
-```sh
-docker compose down
-docker compose -f compose.yaml -f compose.reference.yaml up -d --wait
-python3 monitoring/check.py --reference
-```
-
-To test detection, redirect only the monitoring client to an internal HTTP stub
-that returns 95 °C with status 200. The real Analytics endpoint continues to
-return 24 °C. Watch for `AnalyticsWrongAverage` and a JSON notification with
-`status` set to `firing`. Allow a few scrape and evaluation intervals.
-
-```sh
-docker compose -f compose.yaml -f compose.reference.yaml -f tests/compose.mismatch.yaml up -d --wait fixture client
-docker compose -f compose.yaml -f compose.reference.yaml logs -f alert-receiver
-```
-
-Stop following logs with Ctrl+C. Restore the client, wait for the notification
-with status `resolved` and return to the live project. Compose may report the
-temporary fixture as an orphan until the three-file teardown.
-
-```sh
-docker compose -f compose.yaml -f compose.reference.yaml up -d --no-deps client
-python3 monitoring/check.py --reference --wait 90
-docker compose -f compose.yaml -f compose.reference.yaml logs alert-receiver
-docker compose -f compose.yaml -f compose.reference.yaml -f tests/compose.mismatch.yaml down
-docker compose up -d --wait
-python3 monitoring/check.py
-```
-
-[Recorded webhook events](evidence/reference-alert.json) contain only the
-mismatch notifications from a local run. The alert covers the last 60 seconds
-of the current client process. Recreating the client resets its gauges, so a
-resolution can arrive earlier. Check the subsequent measured value as well.
-This fixture exercises monitoring only. No image verification or service
-rotation is performed.

@@ -1,6 +1,0 @@
-#!/bin/bash
-set -euo pipefail
-incus exec k3s-master -- k3s kubectl wait --for=condition=Ready node/k3s-master node/k3s-node1 --timeout=45s
-for file in apps monitoring; do
- incus exec k3s-master -- k3s kubectl apply -f - <"source/deploy/k8s/$file.yaml"
-done

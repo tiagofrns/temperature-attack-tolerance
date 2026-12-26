@@ -50,7 +50,7 @@ services:
       ingestion:
         condition: service_healthy
 
-  analytics:
+  analytics-flask:
     <<: *service
     command: python analytics.py
     environment:
@@ -60,10 +60,34 @@ services:
     depends_on:
       storage:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5003/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # Keep the original DNS name for the client and Prometheus.
+  proxy:
+    <<: *service
+    image: ssle-mtd-proxy:local
+    networks:
+      default:
+        aliases: [analytics]
+    stop_grace_period: 10s
+    environment:
+      FLASK_URL: http://analytics-flask:5003
+      FLASK_IMAGE: temperature-attack-tolerance-baseline:local
+      GOMAXPROCS: "2"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    depends_on:
+      analytics-flask:
+        condition: service_healthy
     ports:
       - "127.0.0.1:5003:5003"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5003/healthz', timeout=2)"]
+      test: ["CMD", "/mtd-proxy", "healthcheck"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -75,14 +99,14 @@ services:
       ANALYTICS_URL: http://analytics:5003/average
       CLIENT_INTERVAL_SECONDS: "${CLIENT_INTERVAL_SECONDS:-2}"
     depends_on:
-      analytics:
+      proxy:
         condition: service_healthy
 
   health-exporter:
     <<: *service
     command: python health_exporter.py
     depends_on:
-      analytics:
+      proxy:
         condition: service_healthy
 
   alert-receiver:
@@ -97,7 +121,7 @@ services:
       - --cluster.listen-address=
       - --web.external-url=http://127.0.0.1:9093
     volumes:
-      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/config/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - notifications:/alertmanager
     ports:
       - "127.0.0.1:9093:9093"
@@ -112,9 +136,9 @@ services:
       - --storage.tsdb.retention.size=512MB
       - --web.external-url=http://127.0.0.1:9090
     volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
-      - ./monitoring/sensor.yml:/etc/prometheus/sensor.yml:ro
+      - ./monitoring/config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/config/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/config/sensor.yml:/etc/prometheus/sensor.yml:ro
       - metrics:/prometheus
     ports:
       - "127.0.0.1:9090:9090"

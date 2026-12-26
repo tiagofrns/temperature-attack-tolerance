@@ -2,7 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/infra/incus"
 export PATH="$PWD/bin:$PATH"
-mkdir -p log cache
 exec 9>.lab.lock
 flock -n 9 || { echo "Já existe uma operação em curso."; exit 1; }
 state() { incus list "$1" -f csv -c ns | awk -F, -v c="$1" '$1==c {print $2}'; }
@@ -47,6 +46,8 @@ health() {
 case "${1:-estado}" in
  estado) health;;
  integrar) ./integrar;;
+ proxy) ./proxy "${2:-flask}";;
+ direto) ./proxy direto;;
  verificar) ./verificar;;
  app)
   start k3s-master 1536
@@ -58,11 +59,8 @@ case "${1:-estado}" in
  wazuh) start wazuh-container 3072;;
  dns) start dns-server-container 384;;
  correio) start mail-container 896;;
- smtp) start smtp-client 192;;
- pagina) start dns-fake-site 192;;
- docker) start docker 768;;
  parar)
   for c in smtp-client dns-fake-site dns-server-container mail-container docker prometheus-container k3s-node1 k3s-master wazuh-container; do stop "$c"; done
   ;;
- *) echo "Usa ./lab {estado|integrar|verificar|app|monitor|wazuh|dns|correio|smtp|pagina|docker|parar}"; exit 2;;
+ *) echo "Usa ./lab {estado|integrar|proxy|direto|verificar|app|monitor|wazuh|dns|correio|parar}"; exit 2;;
 esac
