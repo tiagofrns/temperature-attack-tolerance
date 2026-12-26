@@ -1,0 +1,15 @@
+# Use a separate Compose project and metrics history for deterministic trials.
+name: temperature-attack-tolerance-reference
+
+services:
+  storage:
+    environment:
+      STORAGE_REFERENCE: "true"
+  sensor:
+    profiles: [disabled]
+  client:
+    environment:
+      CLIENT_REFERENCE: "true"
+  prometheus:
+    volumes:
+      - ./monitoring/no-sensor.yml:/etc/prometheus/sensor.yml:ro

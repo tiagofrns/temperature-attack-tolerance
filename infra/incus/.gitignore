@@ -1,0 +1,5 @@
+cache/
+log/
+.lab.lock
+# Cópia local do instalador oficial descarregado para a recuperação.
+/install/wazuh-install.sh

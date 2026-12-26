@@ -1,0 +1,44 @@
+rule_files:
+  - /etc/prometheus/alerts.yml
+evaluation_interval: 5s
+tests:
+  - name: Numeric mismatch fires and expires without a second event
+    interval: 5s
+    input_series:
+      - series: 'client_last_wrong_average_timestamp_seconds{job="client"}'
+        values: '0 5+0x14'
+    alert_rule_test:
+      - eval_time: 10s
+        alertname: AnalyticsWrongAverage
+        exp_alerts:
+          - exp_labels: {job: client, severity: critical}
+            exp_annotations:
+              summary: 'HTTP 200 returned a temperature inconsistent with the reference'
+      - eval_time: 70s
+        alertname: AnalyticsWrongAverage
+        exp_alerts: []
+  - name: Project 1 client impact needs both 429s and slow requests
+    interval: 5s
+    input_series:
+      - series: 'analytics_requests_total{job="analytics",status="429"}'
+        values: '0+1x30'
+      - series: 'client_request_duration_seconds_count{job="client"}'
+        values: '0+1x30'
+      - series: 'client_request_duration_seconds_sum{job="client"}'
+        values: '0+0.01x12 0.32+0.2x17'
+      - series: 'analytics_protection_active{job="analytics"}'
+        values: '0+0x30'
+      - series: 'up{job="analytics"}'
+        values: '1+0x30'
+      - series: 'up{job="client"}'
+        values: '1+0x30'
+    alert_rule_test:
+      - eval_time: 60s
+        alertname: AnalyticsClientImpact
+        exp_alerts: []
+      - eval_time: 120s
+        alertname: AnalyticsClientImpact
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: 'Repeated HTTP 429 responses coincide with client mean latency above 100 ms'

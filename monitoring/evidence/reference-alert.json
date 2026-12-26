@@ -1,0 +1,22 @@
+[
+  {
+    "received": "2026-12-25T20:02:38.311287225Z",
+    "status": "firing",
+    "alert": "AnalyticsWrongAverage",
+    "severity": "critical",
+    "service": "client",
+    "instance": "client:8002",
+    "started": "2026-12-25T20:02:36.296Z",
+    "summary": "HTTP 200 returned a temperature inconsistent with the reference"
+  },
+  {
+    "received": "2026-12-25T20:02:48.304304069Z",
+    "status": "resolved",
+    "alert": "AnalyticsWrongAverage",
+    "severity": "critical",
+    "service": "client",
+    "instance": "client:8002",
+    "started": "2026-12-25T20:02:36.296Z",
+    "summary": "HTTP 200 returned a temperature inconsistent with the reference"
+  }
+]

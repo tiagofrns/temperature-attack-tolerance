@@ -3,11 +3,19 @@ name: temperature-attack-tolerance
 x-service: &service
   image: temperature-attack-tolerance-baseline:local
   pull_policy: never
+  cgroup: private
+  stop_grace_period: 3s
+  logging:
+    options:
+      max-size: "5m"
+      max-file: "2"
 
 services:
   storage:
     <<: *service
-    build: ./apps
+    build:
+      context: .
+      dockerfile: apps/Dockerfile
     command: python storage.py
     environment:
       DB_PATH: /data/readings.db
@@ -46,12 +54,73 @@ services:
     <<: *service
     command: python analytics.py
     environment:
+      ANALYTICS_RATE_LIMIT_ENABLED: "${ANALYTICS_RATE_LIMIT_ENABLED:-true}"
+      ANALYTICS_RATE_LIMIT_PER_SECOND: "${ANALYTICS_RATE_LIMIT_PER_SECOND:-5}"
       STORAGE_URL: http://storage:5002
     depends_on:
       storage:
         condition: service_healthy
     ports:
       - "127.0.0.1:5003:5003"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5003/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  client:
+    <<: *service
+    command: python client.py
+    environment:
+      ANALYTICS_URL: http://analytics:5003/average
+      CLIENT_INTERVAL_SECONDS: "${CLIENT_INTERVAL_SECONDS:-2}"
+    depends_on:
+      analytics:
+        condition: service_healthy
+
+  health-exporter:
+    <<: *service
+    command: python health_exporter.py
+    depends_on:
+      analytics:
+        condition: service_healthy
+
+  alert-receiver:
+    <<: *service
+    command: python receiver.py
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+      - --web.external-url=http://127.0.0.1:9093
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - notifications:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    depends_on: [alert-receiver]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=48h
+      - --storage.tsdb.retention.size=512MB
+      - --web.external-url=http://127.0.0.1:9090
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/sensor.yml:/etc/prometheus/sensor.yml:ro
+      - metrics:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on: [client, health-exporter, alertmanager]
 
 volumes:
   readings:
+  metrics:
+  notifications:

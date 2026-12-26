@@ -1,0 +1,68 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/infra/incus"
+export PATH="$PWD/bin:$PATH"
+mkdir -p log cache
+exec 9>.lab.lock
+flock -n 9 || { echo "Já existe uma operação em curso."; exit 1; }
+state() { incus list "$1" -f csv -c ns | awk -F, -v c="$1" '$1==c {print $2}'; }
+avail() { awk '/MemAvailable:/{print int($2/1024)}' /proc/meminfo; }
+space() { df -BM --output=avail / |tail -1|tr -dc '0-9'; }
+start() {
+ local name=$1 needed=$2 current
+ current=$(state "$name")
+ [[ $current == RUNNING ]] && return 0
+ [[ $current == STOPPED ]] || { echo "$name em estado $current. Verifica antes de continuar."; return 1; }
+ if (( $(avail) < needed + 1536 || $(space) < 12288 )); then
+  echo "Arranque de $name suspenso. Disponíveis $(avail) MiB de RAM e $(space) MiB de disco."
+  echo "Os contentores já ligados continuam ativos."
+  return 1
+ fi
+ echo "A iniciar $name"
+ incus start "$name"
+ for i in {1..30}; do if incus exec "$name" -- test -S /run/dbus/system_bus_socket; then break; fi; sleep 1; done
+ incus exec "$name" -- timeout 45 systemctl is-system-running --wait || true
+}
+stop() {
+ if [[ $(state "$1") == RUNNING ]]; then
+  echo "A desligar $1"
+  incus stop "$1" --timeout 150
+ fi
+}
+health() {
+ incus list -c ns4m
+ df -h / |tail -1
+ echo "RAM disponível $(avail) MiB"
+ if [[ $(state k3s-master) == RUNNING ]]; then
+  incus exec k3s-master -- k3s kubectl --request-timeout=8s get nodes || true
+  incus exec k3s-master -- k3s kubectl --request-timeout=8s -n ssle get deployments || true
+ fi
+ if [[ $(state wazuh-container) == RUNNING ]]; then
+  incus exec wazuh-container -- /var/ossec/bin/agent_control -l |grep 'Name:' || true
+ fi
+ for url in https://10.171.72.186/ http://10.171.72.21:9090/-/ready http://10.171.72.74:30503/average; do
+  curl --noproxy '*' -ksL -o /dev/null --max-time 4 -w "$url  HTTP %{http_code}\n" "$url" || true
+ done
+}
+case "${1:-estado}" in
+ estado) health;;
+ integrar) ./integrar;;
+ verificar) ./verificar;;
+ app)
+  start k3s-master 1536
+  start k3s-node1 896
+  incus exec k3s-master -- k3s kubectl wait --for=condition=Ready node/k3s-master node/k3s-node1 --timeout=120s
+  incus exec k3s-master -- k3s kubectl -n ssle wait --for=condition=Available deployment --all --timeout=300s
+  ;;
+ monitor) start prometheus-container 640;;
+ wazuh) start wazuh-container 3072;;
+ dns) start dns-server-container 384;;
+ correio) start mail-container 896;;
+ smtp) start smtp-client 192;;
+ pagina) start dns-fake-site 192;;
+ docker) start docker 768;;
+ parar)
+  for c in smtp-client dns-fake-site dns-server-container mail-container docker prometheus-container k3s-node1 k3s-master wazuh-container; do stop "$c"; done
+  ;;
+ *) echo "Usa ./lab {estado|integrar|verificar|app|monitor|wazuh|dns|correio|smtp|pagina|docker|parar}"; exit 2;;
+esac

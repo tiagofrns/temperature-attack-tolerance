@@ -1,0 +1,7 @@
+**
+!apps/
+!apps/*.py
+!apps/requirements.txt
+!apps/Dockerfile
+!monitoring/
+!monitoring/*.py

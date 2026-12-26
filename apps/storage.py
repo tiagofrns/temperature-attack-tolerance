@@ -10,30 +10,42 @@ DB = os.getenv(
 )
 
 
+REFERENCE = os.getenv("STORAGE_REFERENCE") == "true"
+if REFERENCE:
+    DB = "/tmp/reference.db"
+
+
 def init_db():
-	conn = sqlite3.connect(DB)
-	c = conn.cursor()
-	c.execute('''
-		CREATE TABLE IF NOT EXISTS temperatures (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		device_id TEXT,
-		temperature REAL,
-		timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
-		)
-	''')
-	conn.commit()
-	conn.close()
+    conn = sqlite3.connect(DB)
+    c = conn.cursor()
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS temperatures (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id TEXT,
+        temperature REAL,
+        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    if REFERENCE and not conn.execute("SELECT COUNT(*) FROM temperatures").fetchone()[0]:
+        conn.executemany("INSERT INTO temperatures (device_id, temperature) VALUES (?, ?)",
+                         [("reference", value) for value in (20, 24, 28)])
+    conn.commit()
+    conn.close()
+
 
 @app.route('/store', methods=['POST'])
 def store():
-	data = request.get_json()
-	conn = sqlite3.connect(DB)
-	c = conn.cursor()
-	c.execute("INSERT INTO temperatures (device_id, temperature) VALUES (?, ?)",
-		(data["device_id"], data["temperature"]))
-	conn.commit()
-	conn.close()
-	return jsonify({"status": "stored"}), 200
+    if REFERENCE:
+        return jsonify(error="Reference dataset is read-only"), 403
+    data = request.get_json()
+    conn = sqlite3.connect(DB)
+    c = conn.cursor()
+    c.execute("INSERT INTO temperatures (device_id, temperature) VALUES (?, ?)",
+        (data["device_id"], data["temperature"]))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "stored"}), 200
+
 
 @app.route('/stats', methods=['GET'])
 def stats():
@@ -51,5 +63,7 @@ def stats():
     })
 
 if __name__ == '__main__':
-	init_db()
-	app.run(host="0.0.0.0", port=5002)
+    init_db()
+    import resource_exporter
+    resource_exporter.start()
+    app.run(host="0.0.0.0", port=5002)

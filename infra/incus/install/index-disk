@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+test "$(df -BM --output=avail / | tail -1|tr -dc 0-9)" -gt 12288
+incus exec wazuh-container -- bash -se <<'EOF'
+cd /etc/wazuh-indexer/certs
+curl --fail --silent --show-error --max-time 25 --cacert root-ca.pem --cert admin.pem --key admin-key.pem -H 'Content-Type: application/json' -X PUT https://127.0.0.1:9200/_cluster/settings -d '{
+ "persistent": {
+  "cluster.routing.allocation.disk.watermark.low": "12gb",
+  "cluster.routing.allocation.disk.watermark.high": "11gb",
+  "cluster.routing.allocation.disk.watermark.flood_stage": "10gb"
+ }
+}'
+echo
+EOF

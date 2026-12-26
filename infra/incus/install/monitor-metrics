@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+c=prometheus-container
+incus file push source/monitoring/prometheus.yml "$c/root/ssle-prometheus.yml"
+incus exec "$c" -- bash -se <<'EOF'
+promtool check config /root/ssle-prometheus.yml
+cp -an /etc/prometheus/prometheus.yml /root/prometheus.before-metric-names.yml
+install -m 644 /root/ssle-prometheus.yml /etc/prometheus/prometheus.yml
+if ! systemctl reload prometheus; then
+ cp -ap /root/prometheus.before-metric-names.yml /etc/prometheus/prometheus.yml
+ systemctl reload prometheus
+ exit 1
+fi
+cd /root/p1-check
+promtool test rules tests/monitoring/*.test.yml
+EOF

@@ -1,0 +1,6 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+# O Dockerfile coloca estes módulos em /app.
+sha256sum apps/analytics.py apps/resource_exporter.py monitoring/client.py |
+  sed -E 's#  (apps|monitoring)/#  /app/#'

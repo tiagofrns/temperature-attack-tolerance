@@ -1,0 +1,55 @@
+#!/bin/bash
+set -euo pipefail
+c=$1
+case "$c" in
+ k3s-master) ip=74; mode=server; name=k3s;;
+ k3s-node1) ip=254; mode=agent; name=k3s-agent;;
+ *) exit 2;;
+esac
+install/start-one "$c"
+incus exec "$c" -- env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates iptables python3 procps curl
+install/agent "$c"
+incus file push --mode 0750 source/security/analytics-cache.py "$c/var/ossec/active-response/bin/analytics-cache.py"
+incus exec "$c" -- bash -se <<'EOF'
+chown root:wazuh /var/ossec/active-response/bin/analytics-cache.py
+install -d -m 755 /var/lib/analytics-protection/analytics
+if ! grep -q '/var/log/pods/ssle_analytics-' /var/ossec/etc/ossec.conf; then
+ cat >>/var/ossec/etc/ossec.conf <<'XML'
+<ossec_config>
+  <localfile><location>/var/log/pods/ssle_analytics-*/analytics/*.log</location><log_format>syslog</log_format></localfile>
+</ossec_config>
+XML
+fi
+/var/ossec/bin/wazuh-logcollector -t
+systemctl restart wazuh-agent
+EOF
+if [[ $mode == server ]]; then
+ extra="--advertise-address=10.171.72.74 --flannel-backend=host-gw --disable=traefik,servicelb --disable-network-policy --write-kubeconfig-mode=600"
+else
+ incus exec k3s-master -- test -s /var/lib/rancher/k3s/server/node-token
+ incus file pull k3s-master/var/lib/rancher/k3s/server/node-token - | incus file push --mode 0600 - "$c/root/k3s-node-token"
+ extra="--server=https://10.171.72.74:6443 --token-file=/root/k3s-node-token"
+fi
+incus file push --mode 0755 cache/k3s "$c/usr/local/bin/k3s"
+incus exec "$c" -- mkdir -p /var/lib/rancher/k3s/agent/images
+incus file push cache/k3s-airgap-images-amd64.tar.zst "$c/var/lib/rancher/k3s/agent/images/"
+incus exec "$c" -- bash -se -- "$name" "$mode" "$ip" "$extra" <<'EOF'
+name=$1
+cat >/etc/systemd/system/"$name".service <<UNIT
+[Unit]
+Description=SSLE K3s $2
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=notify
+Delegate=yes
+KillMode=control-group
+LimitNOFILE=1048576
+TimeoutStartSec=150
+ExecStart=/usr/local/bin/k3s $2 --node-ip=10.171.72.$3 --flannel-iface=eth0 --snapshotter=native --kubelet-arg=feature-gates=KubeletInUserNamespace=true --prefer-bundled-bin $4
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl start --no-block "$name"
+EOF

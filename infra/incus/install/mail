@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+c=mail-container
+s=source/scripts/scenarios/03-spam
+install/start-one "$c"
+bash "$s/install-mail.sh" base
+bash "$s/install-mail.sh" filter
+install/agent "$c"
+incus exec "$c" -- bash -c 'install -d -m 700 /root/mail-{security,recovery,smtp}-install'
+incus file pull prometheus-container/root/mail-security-install/webhook-secret - | incus file push --mode 0600 - "$c/root/mail-security-install/webhook-secret"
+for dest in security smtp; do
+ incus file push source/monitoring/{mail_origin.py,mail_gateway.py,mail_gateway.service} source/security/mail_filter.py "$c/root/mail-$dest-install/"
+done
+incus file push source/security/mail_service_recovery.py source/monitoring/mail-service-health.{service,timer} "$c/root/mail-recovery-install/"
+for label in security recovery; do
+ install/section "$s/install-mail-$label.sh" MAIL | incus exec "$c" -- bash -s
+done
+install/section "$s/install-smtp-containment.sh" MAIL | incus exec "$c" -- env SMTP_LAB_NETWORK=10.171.72.0/24 bash -s
+incus exec "$c" -- systemctl is-active dovecot spamassassin mail_gateway mail-service-health.timer postfix wazuh-agent

@@ -1,0 +1,79 @@
+groups:
+  - name: monitoring
+    rules:
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 15s
+        labels: {severity: critical}
+        annotations:
+          summary: 'Cannot scrape {{ $labels.instance }}'
+      - alert: ServiceProbeFailed
+        expr: service_up == 0
+        for: 15s
+        labels: {severity: critical}
+        annotations:
+          summary: '{{ $labels.service }} failed its {{ $labels.probe }} probe'
+      - alert: ResourceCollectionFailed
+        expr: resource_collection_up == 0
+        for: 15s
+        labels: {severity: warning}
+        annotations:
+          summary: 'Cannot read cgroup v2 counters for {{ $labels.service }}'
+      - alert: SensorWritesStalled
+        expr: time() - sensor_last_success_timestamp_seconds > 20
+        for: 10s
+        labels: {severity: warning}
+        annotations:
+          summary: 'No acknowledged sensor reading for over 20 seconds'
+      - alert: ClientStalled
+        expr: time() - client_last_probe_timestamp_seconds > 30
+        for: 10s
+        labels: {severity: warning}
+        annotations:
+          summary: 'The client has stopped completing probes'
+      - alert: AlertDeliveryFailed
+        expr: increase(alertmanager_notifications_failed_total[1m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 'Alertmanager could not deliver a notification. Check the local receiver.'
+  - name: analytics
+    rules:
+      - alert: AnalyticsWrongAverage
+        expr: (client_last_wrong_average_timestamp_seconds > 0) and (time() - client_last_wrong_average_timestamp_seconds < 60)
+        labels: {severity: critical}
+        annotations:
+          summary: 'HTTP 200 returned a temperature inconsistent with the reference'
+      - alert: ClientRequestFailed
+        expr: increase(client_requests_total{outcome=~"http_error|connection_error|invalid_response|timeout"}[1m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 'Client observed {{ $labels.outcome }}'
+      - alert: ClientValidationUnavailable
+        expr: sum(increase(client_requests_total{outcome=~"no_data|data_changed|reference_unavailable"}[1m])) > 0 and sum(increase(client_requests_total{outcome="success"}[1m])) == 0
+        for: 20s
+        labels: {severity: warning}
+        annotations:
+          summary: 'Client could not verify a temperature'
+      - alert: AnalyticsRateLimitRejections
+        expr: increase(analytics_requests_total{status="429"}[1m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 'Analytics returned HTTP 429'
+      - alert: ClientMeanLatencyHigh
+        expr: rate(client_request_duration_seconds_sum[1m]) / rate(client_request_duration_seconds_count[1m]) > 0.1
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: 'Client mean latency exceeds 100 ms'
+      - alert: AnalyticsClientImpact
+        expr: |
+          (sum(increase(analytics_requests_total{job="analytics",status="429"}[1m])) >= 5)
+          and (sum(rate(client_request_duration_seconds_sum{job="client"}[1m]))
+              / sum(rate(client_request_duration_seconds_count{job="client"}[1m])) > 0.1)
+          and (sum(increase(client_request_duration_seconds_count{job="client"}[1m])) >= 3)
+          and (min(up{job="analytics"}) == 1) and (min(up{job="client"}) == 1)
+          and (max(max_over_time(analytics_protection_active{job="analytics"}[2m])) == 0)
+        for: 15s
+        labels: {severity: critical}
+        annotations:
+          summary: 'Repeated HTTP 429 responses coincide with client mean latency above 100 ms'

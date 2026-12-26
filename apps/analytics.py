@@ -127,11 +127,20 @@ class ProtectiveCache:
 app = Flask(__name__)
 
 # One process/replica in this lab. Neither budgets nor cached values are shared.
+RATE_LIMIT = int(os.getenv("ANALYTICS_RATE_LIMIT_PER_SECOND", "5"))
+if RATE_LIMIT < 1:
+    raise ValueError("ANALYTICS_RATE_LIMIT_PER_SECOND must be positive")
+RATE_ENABLED = os.getenv("ANALYTICS_RATE_LIMIT_ENABLED", "true").lower()
+if RATE_ENABLED not in ("true", "false"):
+    raise ValueError("ANALYTICS_RATE_LIMIT_ENABLED must be true or false")
+
 limiter = Limiter(key_func=get_remote_address, app=app, default_limits=[],
                   storage_uri='memory://', strategy='moving-window', headers_enabled=True,
-                  enabled=os.getenv('ANALYTICS_RATE_LIMIT_ENABLED', 'true').lower() == 'true')
+                  enabled=RATE_ENABLED == "true")
 
 METRICS = CollectorRegistry()
+Gauge("analytics_rate_limit_per_second", "Per-IP budget per replica, zero when disabled",
+      registry=METRICS).set(RATE_LIMIT if RATE_ENABLED == "true" else 0)
 HTTP_REQUESTS = Counter('analytics_requests_total', 'Completed average requests by HTTP response status',
                         ['status'], registry=METRICS)
 STORAGE_REQUESTS = Counter('analytics_storage_requests_total',
@@ -174,8 +183,13 @@ def record_average_request(response):
     return response
 
 
+@app.get("/healthz")
+def health():
+    return jsonify(status="ok")
+
+
 @app.route('/average', methods=['GET'])
-@limiter.limit('5 per second')
+@limiter.limit(f"{RATE_LIMIT} per second")
 def average_temp():
     try:
         result = CACHE.query(fetch_average)
@@ -198,4 +212,6 @@ def metrics():
 
 
 if __name__ == '__main__':
+    import resource_exporter
+    resource_exporter.start()
     app.run(host='0.0.0.0', port=5003)

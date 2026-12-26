@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+incus exec wazuh-container -- bash -se <<'EOF'
+cd /etc/wazuh-indexer/certs
+query() { curl --fail --silent --show-error --max-time 10 --cacert root-ca.pem --cert admin.pem --key admin-key.pem "https://127.0.0.1:9200/$1"; }
+query '_cluster/health?filter_path=status,number_of_nodes,unassigned_shards,active_primary_shards'
+echo
+query '_cluster/settings?filter_path=*.cluster.blocks,*.cluster.routing.allocation.disk.watermark'
+echo
+query '_cat/allocation?v&h=disk.avail,disk.total,disk.percent,node'
+EOF

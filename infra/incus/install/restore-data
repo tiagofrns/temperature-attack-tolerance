@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+python3 - <<'PY' | incus exec k3s-master -- k3s kubectl -n ssle exec -i deployment/storage -- python -c '
+import json,sqlite3,sys,os
+rows=json.load(sys.stdin)
+assert len(rows)==3
+with sqlite3.connect(os.environ["DB_PATH"]) as db:
+ db.execute("BEGIN IMMEDIATE")
+ existing=db.execute("select id,device_id,temperature,timestamp from temperatures order by id").fetchall()
+ if not existing:
+  db.executemany("insert into temperatures(id,device_id,temperature,timestamp) values(?,?,?,?)",rows)
+ elif existing!=list(map(tuple,rows)):
+  raise SystemExit("Há dados diferentes no volume. Importação cancelada.")
+ assert db.execute("select id,device_id,temperature,timestamp from temperatures order by id").fetchall()==list(map(tuple,rows))
+ print("Registos e média",db.execute("select count(*), avg(temperature) from temperatures").fetchone())
+'
+import sqlite3,json
+from pathlib import Path
+folder=Path('../../../ssle-recovery/final-cleanup-20261122T111831Z/ssle-before/artifacts/data')
+def read(name):
+ with sqlite3.connect('file:'+str(folder/name)+'?immutable=1&mode=ro', uri=True) as db:
+  assert db.execute('pragma quick_check').fetchone()==('ok',)
+  return db.execute('select id,device_id,temperature,timestamp from temperatures order by id').fetchall()
+rows=read('temp_data.db')
+assert rows==read('temp_data.migracao.db')
+print(json.dumps(rows,allow_nan=False))
+PY

@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export PATH="$PWD/bin:$PATH"
+kubectl() { incus exec k3s-master -- k3s kubectl --request-timeout=8s -n ssle "$@"; }
+kubectl get nodes
+kubectl get deployments,pvc
+kubectl get deployment analytics temperature-client -o json | python3 -c '
+import json,sys
+items = json.load(sys.stdin)["items"]
+images = {o["spec"]["template"]["spec"]["containers"][0]["image"] for o in items}
+if len(images) != 1 or not next(iter(images)).startswith("docker.io/library/ssle-proj2:"):
+    sys.exit("As imagens divergem do projeto 2. Executa ./lab integrar na raiz de proj2.")
+if not all(o["status"].get("readyReplicas") and o["status"].get("updatedReplicas") for o in items):
+    sys.exit("O Analytics e o cliente ainda não estão prontos.")
+print("Imagem do projeto 2", next(iter(images)))'
+for service in analytics temperature-client; do
+ echo "A verificar os ficheiros de $service"
+ if ! bin/project2-checksums | kubectl exec -i "deployment/$service" -- sha256sum --check -; then
+  echo "Não foi possível confirmar o código de $service. Confere o pod e usa ./lab integrar se o código mudou." >&2
+  exit 1
+ fi
+done
+curl --noproxy '*' -fsS --max-time 8 http://10.171.72.74:30503/average
+incus exec prometheus-container -- systemctl is-active prometheus prometheus-alertmanager alert_bridge
+python3 ../../monitoring/check.py --incus --wait 60
+incus exec wazuh-container -- systemctl is-active wazuh-indexer wazuh-manager filebeat wazuh-dashboard
+install/index-health
+incus exec wazuh-container -- /var/ossec/bin/agent_control -l |grep 'Name:'
+curl --noproxy '*' -kfsSL --max-time 8 -o /dev/null -w 'Wazuh HTTPS %{http_code}\n' https://10.171.72.186/

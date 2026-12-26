@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+while read -r name ip ram distro; do
+  if ! incus info "$name" >/dev/null 2>&1; then
+    extra=()
+    case "$name" in k3s-*|docker) extra=(-c security.nesting=true);; mail-container) extra=(-c user.project.role=mail);; esac
+    incus init "images:$distro" "$name" -c limits.memory="$ram" "${extra[@]}" </dev/null
+    incus config device override "$name" eth0 ipv4.address="10.171.72.$ip" </dev/null
+  fi
+done <<'LIST'
+dns-server-container 8 384MiB ubuntu/22.04
+mail-container 142 896MiB ubuntu/22.04
+smtp-client 60 192MiB ubuntu/22.04
+dns-fake-site 52 192MiB ubuntu/22.04
+prometheus-container 21 640MiB debian/13
+k3s-master 74 1536MiB debian/13
+k3s-node1 254 896MiB debian/13
+docker 20 768MiB debian/13
+LIST

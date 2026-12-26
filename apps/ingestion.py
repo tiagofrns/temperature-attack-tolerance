@@ -21,4 +21,6 @@ def ingest():
 
 
 if __name__ == "__main__":
+    import resource_exporter
+    resource_exporter.start()
     app.run(host="0.0.0.0", port=5001)

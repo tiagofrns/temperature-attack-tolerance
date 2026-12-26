@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+c=dns-server-container
+install/start-one "$c"
+incus exec "$c" -- bash -se <<'EOF'
+export DEBIAN_FRONTEND=noninteractive
+mkdir -p /etc/dnsmasq.d
+printf 'listen-address=127.0.0.1\nbind-interfaces\nno-resolv\n' > /etc/dnsmasq.d/00-lab.conf
+printf 'local=/lab.test/\nhost-record=analytics.lab.test,10.171.72.74\n' >/etc/dnsmasq.d/dns_sec.conf
+apt-get install -y --no-install-recommends dnsmasq dnsutils python3
+dnsmasq --test
+systemctl enable --now dnsmasq
+dig +short @127.0.0.1 analytics.lab.test | grep -Fx 10.171.72.74
+EOF
+install/agent "$c"
+incus exec "$c" -- bash -se <<'EOF'
+cfg=/var/ossec/etc/ossec.conf
+grep -q /etc/dnsmasq.d "$cfg" || sed -i '/<syscheck>/a\    <directories realtime="yes">/etc/dnsmasq.d</directories>' "$cfg"
+EOF
+bash source/scripts/scenarios/02-dns-hijacking/install-dns-integrity.sh agent
