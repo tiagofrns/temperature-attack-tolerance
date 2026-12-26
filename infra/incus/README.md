@@ -46,22 +46,24 @@ curl -i --noproxy '*' http://10.171.72.74:30503/average
 
 O ID da imagem é recolhido durante a instalação. O proxy regista as consultas a `/average` e os erros do destino. Uma verificação de saúde bem-sucedida não produz uma linha de pedido. O sensor está com zero réplicas para conservar as três leituras no volume SQLite. A média é de 25,42 °C enquanto esses dados não mudarem.
 
-## 3. Selecionar a variante
+## 3. Selecionar o modo ou a variante
 
 Na raiz de `proj2`, escolhe uma operação.
 
 | Comando | Resultado |
 | --- | --- |
-| `./infra/incus/proxy flask` | Instala ou atualiza o proxy e seleciona o Flask. |
+| `./infra/incus/proxy random` | Instala as três rotas e varia o destino e o intervalo entre trocas (20 a 40 s). |
+| `./infra/incus/proxy round-robin` | Percorre as três rotas saudáveis de 30 em 30 s. |
+| `./infra/incus/proxy static` ou `./infra/incus/proxy flask` | Mantém o Flask fixo. |
 | `./infra/incus/proxy go` | Compila o Analytics em Go e seleciona-o no proxy. |
 | `./infra/incus/proxy rust` | Compila o Analytics em Rust e seleciona-o no proxy. |
 | `./infra/incus/proxy direto` | Encaminha diretamente para o Flask e reduz o proxy a zero réplicas. |
 | `./infra/incus/verificar` | Verifica o código instalado, a rota, o cliente, o Prometheus e o Wazuh. |
 | `./infra/incus/integrar` | Atualiza Flask, cliente, regras de alerta e proxy. Volta a selecionar o Flask. |
 
-O comando de seleção usa Docker, Go e os [manifestos do K3s](../k8s/). Para Rust, executa primeiro `rustup target add x86_64-unknown-linux-musl` no Ubuntu x86-64. O primeiro build obtém as dependências fixadas em `Cargo.lock`. Os ficheiros YAML contêm campos que o comando preenche com a imagem instalada e as definições do laboratório.
+O comando de seleção usa Docker, Go e os [manifestos do K3s](../k8s/). Para Rust e para os modos automáticos, executa primeiro `rustup target add x86_64-unknown-linux-musl` no Ubuntu x86-64. O primeiro build obtém as dependências fixadas em `Cargo.lock`. Os ficheiros YAML contêm campos que o comando preenche com a imagem instalada e as definições do laboratório.
 
-Durante a atualização, as réplicas novas têm de permanecer prontas durante cinco segundos. As antigas continuam a servir durante quatro segundos antes da paragem. Se o pod mudar, volta a abrir o comando de registos.
+As trocas por temporizador ou por falha ocorrem dentro do proxy. Durante uma atualização do deployment, as réplicas novas têm de permanecer prontas durante cinco segundos. As antigas continuam a servir durante quatro segundos antes da paragem. Se o pod mudar, volta a abrir o comando de registos.
 
 ## 4. Monitorização e paragem
 

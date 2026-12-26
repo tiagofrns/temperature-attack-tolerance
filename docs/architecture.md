@@ -30,9 +30,21 @@ O diagrama representa o K3s em Incus em modo normal. Durante a proteção, cada 
 | Operação | Comportamento do proxy |
 | --- | --- |
 | `GET /average` | Encaminha a consulta e regista o resultado em JSON, incluindo o estado HTTP e a duração. |
-| `GET /healthz` | Consulta a variante selecionada para verificar a disponibilidade da rota. |
+| `GET /healthz` | Devolve o último estado das sondas. Responde 503 sem destino elegível. |
 | `GET /livez` | Verifica apenas o processo Go. |
-| `GET /metrics` | Encaminha as métricas da variante selecionada para manter os painéis e alertas existentes. |
+| `GET /metrics` | Junta as métricas MTD às da variante ativa. Sem destino, expõe apenas as métricas do proxy. |
+
+## Rotação e recuperação
+
+O [seletor](../apps/proxy/rotation.go) guarda uma rota ativa por processo. Em `static` existe apenas a variante escolhida. Em `round-robin`, a ordem é Flask → Go → Rust, com 30 segundos por variante. Em `random`, o proxy sorteia a primeira variante e, a cada intervalo de 20 a 40 segundos, escolhe outra entre as saudáveis. Se restar apenas uma, mantém-na até à próxima decisão. Uma troca afeta os pedidos novos. Cada pedido em curso conserva o destino inicial enquanto este responder.
+
+1. As [sondas](../apps/proxy/health.go) consultam `/healthz` em paralelo a cada 2 s. Cada verificação tem um orçamento total de 1,5 s.
+2. Antes de admitir uma variante, o proxy exige duas verificações consecutivas com sucesso. Nos ambientes do projeto, consulta também `/average` e compara a média com duas leituras de `/stats` do Storage, antes e depois do pedido. Repete a validação funcional aproximadamente a cada 10 a 12 s. Estas consultas contam para o limite de cada variante.
+3. Uma média errada com dados estáveis, uma resposta inválida, um erro de transporte ou uma falha de saúde retiram a variante. Um HTTP 429 ou uma alteração dos dados entre leituras tornam a validação inconclusiva. Uma média em cache dentro do prazo pode diferir da média atual. Nesse caso, não serve como prova para readmitir uma variante.
+4. Num modo automático, se o destino ativo falhar, o proxy seleciona uma alternativa saudável sem esperar pelo temporizador. Se a leitura falhar antes do envio da resposta, pode tentar mais uma vez noutra variante, com o mesmo ID e dentro do limite global de 5 s. Um HTTP 429 é devolvido ao cliente sem nova tentativa.
+5. Sem destino elegível, o proxy responde 503 a novas consultas e continua as sondas. No K3s, a perda de prontidão pode também retirar o pod dos destinos do serviço. Uma variante recuperada volta a ser elegível após dois sucessos consecutivos.
+
+Os eventos JSON `backend_down`, `backend_ready` e `route_change` permitem distinguir o arranque (`startup`), a rotação agendada (`timer`), a retirada da rota ativa (`failover`) e o regresso após indisponibilidade total (`recovery`). A validação numérica é periódica. Uma resposta errada pode chegar ao cliente antes da deteção. O proxy e o Storage continuam a ser dependências partilhadas.
 
 ## Contrato de Analytics
 
@@ -47,6 +59,6 @@ Cada implementação consulta `GET /stats` no mesmo Storage. Divide `sum_tempera
 
 Com a proteção do Wazuh ativa, cada processo usa a sua última média válida durante 5 s. Se a atualização falhar ou estiver em curso, aceita uma média com até 10 s. As três variantes leem o mesmo ficheiro de proteção em modo de leitura no nó K3s. Cada uma tem a sua cache e o seu limite por IP. Uma troca pode, por isso, mudar o saldo disponível. Os clientes atrás do mesmo proxy partilham esse limite. A proteção só aceita autorizações de duração máxima de 60 s.
 
-O proxy gera `X-Request-ID` e devolve `X-MTD-Backend` com o nome do destino. Go e Rust também identificam a implementação no cabeçalho `X-Analytics-Implementation`. O proxy valida esse cabeçalho e aceita a sua ausência apenas no Flask original. As duas variantes novas propagam o ID ao Storage. A imagem registada no K3s é observada na instalação. O Compose regista a etiqueta. A rotação automática e a validação de assinaturas continuam pendentes.
+O proxy gera `X-Request-ID` e devolve `X-MTD-Backend` com o nome do destino. Go e Rust também identificam a implementação no cabeçalho `X-Analytics-Implementation`. O proxy valida esse cabeçalho e aceita a sua ausência apenas no Flask original. As duas variantes novas propagam o ID ao Storage. A imagem registada no K3s é observada na instalação. O Compose regista a etiqueta. A validação de assinaturas continua pendente.
 
 [Operar o laboratório](../infra/incus/README.md) · [Trabalho por fazer](../TODO.md)

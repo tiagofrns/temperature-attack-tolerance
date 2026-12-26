@@ -75,6 +75,8 @@ services:
         aliases: [analytics]
     stop_grace_period: 10s
     environment:
+      MTD_MODE: static
+      STORAGE_URL: http://storage:5002
       FLASK_URL: http://analytics-flask:5003
       FLASK_IMAGE: temperature-attack-tolerance-baseline:local
       GOMAXPROCS: "2"

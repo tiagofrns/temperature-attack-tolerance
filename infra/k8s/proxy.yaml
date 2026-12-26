@@ -38,14 +38,12 @@ spec:
           image: __PROXY_IMAGE__
           imagePullPolicy: Never
           env:
-            - name: ANALYTICS_BACKEND
-              value: __NAME__
-            - name: BACKEND_URL
-              value: __URL__
-            - name: BACKEND_IMAGE
-              value: __BACKEND_IMAGE__
-            - name: BACKEND_IMAGE_ID
-              value: __BACKEND_ID__
+            - name: MTD_MODE
+              value: __MODE__
+            - name: STORAGE_URL
+              value: http://storage:5002
+            # One origin and image identity per installed variant.
+            __ROUTES__
             - name: GOMAXPROCS
               value: "2"
           ports:

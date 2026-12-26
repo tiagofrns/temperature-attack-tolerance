@@ -25,16 +25,24 @@ target=$(kubectl get service analytics -o jsonpath='{.spec.selector.app}')
 headers=$(curl --noproxy '*' -fsS -m 5 -D - -o /dev/null http://10.171.72.74:30503/healthz)
 case "$target" in
  mtd-proxy)
-  backend=$(kubectl get deployment mtd-proxy -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="ANALYTICS_BACKEND")].value}')
-  case "${backend:=flask}" in
+  mode=$(kubectl get deployment mtd-proxy -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="MTD_MODE")].value}')
+  backend=$(awk 'tolower($1)=="x-mtd-backend:" {gsub("\r","",$2);print $2}' <<<"$headers")
+  case "$mode" in
+   static)
+    fixed=$(kubectl get deployment mtd-proxy -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="ANALYTICS_BACKEND")].value}')
+    [[ $fixed == "$backend" ]] || { echo "Destino fixo inesperado"; exit 1; };;
+   random|round-robin) ;;
+   *) echo "Modo de rotação desconhecido"; exit 1;;
+  esac
+  grep -iq "^X-MTD-Mode: $mode" <<<"$headers" || { echo "Modo inesperado"; exit 1; }
+  case "$backend" in
    go|rust) kubectl rollout status "deployment/analytics-$backend" --timeout=6s;;
    flask) ;;
    *) echo "Backend desconhecido"; exit 1;;
   esac
-  grep -iq "^X-MTD-Backend: $backend" <<<"$headers" || { echo "Destino inesperado"; exit 1; }
   grep -Eiq '^X-Request-ID: [a-f0-9]{32}' <<<"$headers" || { echo "Pedido sem ID"; exit 1; }
   kubectl rollout status deployment/mtd-proxy --timeout=6s
-  echo "Rota ativa via proxy Go → $backend";;
+  echo "Rota ativa via proxy Go ($mode) → $backend";;
  analytics)
   if grep -iq '^X-MTD-Backend:' <<<"$headers"; then echo "Rota direta inconsistente"; exit 1; fi
   echo "Rota ativa direta → Flask";;

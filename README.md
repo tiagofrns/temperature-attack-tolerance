@@ -1,6 +1,6 @@
 # SSLE · Projeto 2 | Monitorização de temperaturas
 
-O cliente pede `GET /average` ao [proxy em Go](apps/proxy/main.go). O proxy encaminha o pedido para uma implementação de Analytics. Flask, Go e Rust calculam a média a partir do mesmo Storage. A seleção é manual.
+O cliente pede `GET /average` ao [proxy em Go](apps/proxy/main.go). O proxy encaminha o pedido para uma implementação de Analytics. Flask, Go e Rust calculam a média a partir do mesmo Storage. O proxy pode manter uma variante fixa ou rodar entre as variantes saudáveis.
 
 ```text
                           ┌─ Flask ─┐
@@ -19,19 +19,27 @@ No Ubuntu, consulta a [média no K3s](http://10.171.72.74:30503/average) ou usa 
 curl -i --noproxy '*' http://10.171.72.74:30503/average
 ```
 
-`X-MTD-Backend` identifica a variante. Procura o valor de `X-Request-ID` nos registos para saber que imagem estava configurada, o estado HTTP e a duração desse pedido.
+`X-MTD-Mode` indica o modo e `X-MTD-Backend` identifica a variante. Procura o valor de `X-Request-ID` nos registos para saber que imagem estava configurada, o estado HTTP e a duração desse pedido.
 
 ```bash
 incus --project ssle-p1 exec k3s-master -- k3s kubectl -n ssle logs -f deployment/mtd-proxy --tail=5
 ```
 
-Para mudar a variante, usa **um** destes comandos na raiz do projeto. O endereço do cliente mantém-se. Se a atualização substituir o pod, volta a abrir os registos.
+### Selecionar o modo no K3s
+
+| Comando na raiz de `proj2` | Comportamento |
+| --- | --- |
+| `./infra/incus/proxy random` | Escolhe outra variante saudável ao fim de 20 a 40 segundos. |
+| `./infra/incus/proxy round-robin` | Percorre Flask → Go → Rust a cada 30 segundos, saltando as indisponíveis. |
+| `./infra/incus/proxy static` | Mantém o Flask fixo. Também podes usar `flask`, `go` ou `rust` como argumento para fixar a variante. |
+
+A mudança de modo pode substituir o pod do proxy. As rotações dentro de cada modo automático são feitas em memória. Os registos `route_change` indicam a origem, o destino e o motivo da troca. Para acompanhar sem consumir o limite de consultas de temperatura, executa o comando seguinte.
 
 ```bash
-./infra/incus/proxy flask
-./infra/incus/proxy go
-./infra/incus/proxy rust
+watch -n 2 "curl -fsS --noproxy '*' http://10.171.72.74:30503/metrics | grep '^mtd_'"
 ```
+
+O modo `static` espera pela recuperação da mesma variante. Em `random` e `round-robin`, a falha da variante ativa desencadeia uma troca antecipada, se houver alternativa. Consulta a [política de recuperação](docs/architecture.md).
 
 ## Executar localmente com Docker Compose
 
@@ -56,18 +64,20 @@ O primeiro pedido pode devolver `null` até entrar uma leitura. Usa outro termin
 
 **Para incluir a monitorização**, usa `docker compose up -d --wait`. Consulta [Prometheus](http://127.0.0.1:9090/targets) e [Alertmanager](http://127.0.0.1:9093/). O Wazuh pertence ao laboratório Incus.
 
-### Escolher Go ou Rust no Compose
+### Ativar a rotação no Compose
 
-Em Linux x86-64, instala o alvo musl do Rust uma vez. Compila as duas imagens e escolhe `rust`, `go` ou `flask` na variável `ANALYTICS_BACKEND`.
+Em Linux x86-64, instala o alvo musl do Rust uma vez. Compila as imagens como indicado acima e acrescenta as duas variantes nativas.
 
 ```bash
 rustup target add x86_64-unknown-linux-musl
 ./apps/analytics/build.sh
-ANALYTICS_BACKEND=rust docker compose -f compose.yaml -f infra/compose/variants.yaml up -d --wait proxy sensor
+MTD_MODE=random docker compose -f compose.yaml -f infra/compose/variants.yaml up -d --wait proxy sensor
 curl -i http://127.0.0.1:5003/average
 ```
 
-A mudança recria o único proxy local e pode interromper pedidos brevemente. Para desligar todas as variantes, usa `docker compose -f compose.yaml -f infra/compose/variants.yaml down`.
+Com este ficheiro de variantes, `MTD_MODE` aceita `random`, `round-robin` e `static`. Para fixar o Rust, por exemplo, substitui `MTD_MODE=random` por `MTD_MODE=static ANALYTICS_BACKEND=rust`. O Compose simples mantém apenas o Flask.
+
+A mudança de modo recria o único proxy local e pode interromper pedidos brevemente. Para desligar todas as variantes, usa `docker compose -f compose.yaml -f infra/compose/variants.yaml down`.
 
 ## Onde alterar o código
 
@@ -91,7 +101,7 @@ proj2/
 └── TODO.md                Plano de trabalho
 ```
 
-O projeto dá continuidade aos serviços do [projeto 1](https://github.com/tiagofrns/containerized-threat-monitoring). A rotação automática e a verificação de assinaturas com Cosign continuam pendentes.
+O projeto dá continuidade aos serviços do [projeto 1](https://github.com/tiagofrns/containerized-threat-monitoring). A verificação de assinaturas com Cosign continua pendente.
 
 ## Utilização de IA
 

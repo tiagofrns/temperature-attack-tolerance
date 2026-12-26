@@ -10,12 +10,12 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 
 | Área | Já funciona | Próximo passo |
 | --- | --- | --- |
-| MTD | Proxy Go com seleção manual entre Flask, Go e Rust | Automatizar a rotação e retirar variantes indisponíveis |
+| MTD | `static`, `round-robin` e `random`, sondas e recuperação automática | Medir os pedidos afetados e o tempo de recuperação sob carga |
 | Cadeia de fornecimento | Imagens locais identificadas pelo runtime | Verificar assinaturas com Cosign antes de admitir uma imagem |
-| Monitorização | Prometheus, Alertmanager, Wazuh e registos JSON do proxy | Correlacionar cada pedido com a resposta e a imagem no Grafana |
-| Desempenho | Referência direta, proxy fixo e trocas manuais | Medir a rotação automática, a recuperação e o custo da verificação |
+| Monitorização | Prometheus, Alertmanager, Wazuh, eventos JSON e métricas MTD | Resolver a limitação de disco do Wazuh e visualizar a rotação no Grafana |
+| Desempenho | Referência direta, proxy fixo, trocas manuais e validação funcional da rotação | Comparar os três modos com a mesma carga e os mesmos dados |
 
-**Prioridade para 27 de dezembro.** Implementar a seleção automática no [proxy](apps/proxy/main.go). Manter o endereço do cliente e registar o motivo de cada troca. Confirmar que os pedidos continuam a receber a média correta quando uma variante fica indisponível.
+**Próximo passo.** Quantificar o efeito de uma falha de uma variante durante a rotação. Preparar depois a admissão de imagens assinadas com Cosign. O proxy já decide entre as variantes saudáveis. Ainda falta verificar a origem das imagens antes da instalação.
 
 [Arranque e registos](README.md) · [Percurso do pedido](docs/architecture.md) · [Comandos do K3s](infra/incus/README.md)
 
@@ -32,6 +32,8 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 
 ## 1. Medir a aplicação atual · 26 dez.
 
+- [ ] Rever a ocupação do disco antes de acrescentar Loki. Em 26 de dezembro, o indexador do Wazuh mostrava 90% de ocupação e `cluster.blocks.create_index=true`. Confirmar que volta a ser possível criar índices após recuperar espaço.
+
 - [ ] Adicionar Grafana, Loki e Grafana Alloy ao Compose. Configurar automaticamente as fontes de dados e os painéis a partir de ficheiros versionados. Limitar a retenção dos logs e verificar o espaço ocupado.
 - [ ] Criar o primeiro painel com a média esperada e observada, erros, pedidos por segundo, latência p95, CPU e memória. Partir das [consultas e verificações existentes](monitoring/README.md).
 - [ ] Definir identificadores para local, máquina, serviço, instância e versão. Documentar a responsabilidade de cada componente e como localizar a origem de um incidente.
@@ -46,10 +48,14 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 - [x] Manter o endereço do cliente no [proxy Go](apps/proxy/) e confirmar o destino através de `X-MTD-Backend` em Compose e K3s.
 - [ ] Definir como manter o limite durante a rotação. Hoje cada processo aplica o seu próprio limite ao endereço do proxy. Os clientes partilham esse limite e uma troca pode mudar a capacidade disponível.
 - [x] Selecionar manualmente as variantes com `./infra/incus/proxy flask`, `./infra/incus/proxy go` e `./infra/incus/proxy rust`.
-- [ ] Implementar rotação automática, com intervalo fixo para a demonstração e seleção aleatória reproduzível para comparação. Registar cada decisão e a respetiva causa.
+- [x] Implementar os [três modos](apps/proxy/rotation.go). `static` fixa uma variante, `round-robin` percorre Flask → Go → Rust a cada 30 s e `random` escolhe outra variante saudável a cada 20 a 40 s. A troca ocorre dentro do processo Go.
+- [x] Registar as mudanças com origem, destino e motivo. Consultar `X-MTD-Mode` e `X-MTD-Backend` na resposta. Usar `./infra/incus/proxy random` no laboratório e `./infra/incus/proxy round-robin` para uma demonstração de ordem previsível.
 - [x] Configurar as sondas de prontidão nos [manifestos do K3s](infra/k8s/), exigir 5 s de prontidão e esperar 4 s antes de parar a réplica antiga.
-- [ ] Validar a resposta de uma variante antes de a incluir na rotação, concluir os pedidos em curso e manter uma alternativa saudável. Definir o comportamento quando nenhuma instância está disponível.
-- [ ] Simular uma falha controlada de uma única variante. Comparar a aplicação fixa com a rotação e a recuperação automática. Distinguir o efeito da diversificação do efeito da comutação após falha.
+- [x] Implementar [sondas de saúde](apps/proxy/health.go) a cada 2 s e validar a média contra o Storage antes da admissão e periodicamente em serviço. Exigir dois sucessos consecutivos para a entrada ou readmissão.
+- [x] Preservar os pedidos em curso. Perante falha, permitir uma nova tentativa de leitura noutra variante elegível. Respeitar HTTP 429. Devolver HTTP 503 quando não há destino saudável e continuar a procurar uma variante recuperada.
+- [x] Confirmar no Compose a troca automática de Flask para Go ao parar o Flask e a readmissão após o regresso. Parar todas as variantes, observar HTTP 503 e confirmar a recuperação quando uma voltou. Em `static`, confirmar que o proxy esperou pela variante fixa.
+- [x] Validar com respostas simuladas a deteção de uma média incorreta, a preservação de pedidos em curso e do limite HTTP 429. A verificação concorrente com o detetor de corridas do Go passou.
+- [ ] Comparar os três modos sob falhas equivalentes e medir quanto tempo demora a recuperação. Registar a sequência efetivamente observada no modo aleatório. Separar o efeito da rotação do efeito da comutação por falha.
 
 **Prova a recolher.** Histórico da variante ativa, pedidos concluídos, perdidos ou incorretos durante a troca e tempo até à primeira resposta correta após a falha. Uma rotação agendada, por si só, não demonstra tolerância.
 
@@ -69,6 +75,7 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 
 - [x] Gerar `X-Request-ID` no proxy, enviá-lo à variante selecionada e devolvê-lo ao cliente. Cruzar o ID da resposta com o destino, a imagem configurada, o estado HTTP e a duração no registo JSON.
 - [x] Propagar o ID do Analytics até ao Storage nas variantes [Go](apps/analytics/go/main.go) e [Rust](apps/analytics/rust/src/main.rs).
+- [x] Expor `mtd_mode`, `mtd_backend_active`, `mtd_backend_healthy` e `mtd_route_changes_total` no [Prometheus](monitoring/README.md). Confirmar a recolha no K3s.
 - [ ] Propagar o ID também no Flask e correlacionar os eventos do cliente, proxy e serviços. Confirmar a instância que respondeu e o digest da imagem em execução por pedido. Associar o resultado da validação.
 - [ ] Enviar os eventos JSON para Loki através do Alloy. Guardar IDs de pedido e digests nos campos dos eventos. Usar etiquetas com poucos valores, como serviço, implementação e ambiente.
 - [ ] **Grafana Canvas:** destacar o percurso `Cliente → Proxy → Flask / Go / Rust → Storage`. Distinguir visualmente a rota configurada do último pedido concluído. Assinalar uma resposta em cache quando não houver leitura do Storage.
@@ -90,8 +97,9 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 - [x] Comparar A e B em três execuções por nível, incluindo o ensaio adicional com 20 clientes e intervalos de 1,5 s.
 - [x] Observar a sequência manual Flask → Go → Rust → Flask no K3s durante 75 s. A primeira série teve 58/59 médias corretas e uma ligação recusada. Após configurar a espera de 4 s, a repetição teve 60/60 médias corretas e 236/236 sondas de saúde bem-sucedidas.
 - [x] Registar os resultados de A e B no K3s. O p95 passou de 9,00 para 10,27 ms. Houve 72/72 médias corretas em A e 70/72 em B, com dois HTTP 429. Os dados brutos ficaram no arquivo local da cadeira, fora do Git.
+- [x] Verificar a rotação automática no K3s em `random`. Na execução final de 26 de dezembro, 46/46 consultas devolveram 25,42 °C. Observaram-se as três variantes e duas trocas por temporizador. No Compose, `round-robin` seguiu Flask → Go → Rust. Estes ensaios validaram o funcionamento a baixa carga.
 - [ ] Repetir para C e D com os mesmos dados fixos, recursos por serviço, tempos de aquecimento, duração e política de limites. Começar com 1, 5 e 20 clientes concorrentes e três execuções independentes por configuração e nível. Ajustar após um ensaio piloto.
-- [ ] Separar o ensaio de capacidade do ensaio com limitação ativa. Registar a carga oferecida, o débito de respostas corretas por segundo, os 429, restantes erros, timeouts e respostas incorretas. Separar os pedidos da sonda dos pedidos de carga.
+- [ ] Separar o ensaio de capacidade do ensaio com limitação ativa. Registar a carga oferecida, o débito de respostas corretas por segundo, os 429, restantes erros, timeouts e respostas incorretas. Separar os pedidos de carga das sondas do cliente e das verificações funcionais do proxy, que também consomem o limite de Analytics.
 - [ ] Comparar a latência p50/p95/p99, CPU e memória das quatro configurações. Medir separadamente a duração da verificação, a interrupção durante a troca e o tempo de recuperação. Indicar o número de amostras e a variação entre execuções.
 - [ ] Guardar por execução a configuração, versões, digests, instante dos eventos, respostas e resultados brutos. Confirmar que os totais fecham e gerar as tabelas e figuras do relatório.
 - [ ] Interpretar os limites da experiência numa máquina com SQLite partilhado. Distinguir aumento de concorrência de escalabilidade horizontal. Se houver tempo, repetir com 1, 2 e 4 réplicas da mesma variante.

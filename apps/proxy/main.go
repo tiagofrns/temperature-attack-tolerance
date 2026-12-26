@@ -1,44 +1,23 @@
-// One fixed backend per rollout. The Analytics service owns the calculation,
-// cache lease and admission policy.
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
-	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 )
-
-type route struct {
-	backend string
-	target  *url.URL
-	image   string
-	imageID string
-}
-
-func newRoute(backend, address, image, imageID string) (route, error) {
-	switch backend {
-	case "flask", "go", "rust":
-	default:
-		return route{}, errors.New("unknown Analytics backend")
-	}
-	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "http" || u.Hostname() == "" || u.User != nil || u.Port() == "" ||
-		u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return route{}, errors.New("backend URL must be an HTTP origin with an explicit port")
-	}
-	return route{backend: backend, target: u, image: image, imageID: imageID}, nil
-}
 
 type response struct {
 	http.ResponseWriter
@@ -52,84 +31,6 @@ func (w *response) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 func (w *response) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-func gateway(r route, log *slog.Logger) http.Handler {
-	transport := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: time.Second}).DialContext,
-		ResponseHeaderTimeout: 4 * time.Second,
-		IdleConnTimeout:       30 * time.Second,
-		MaxIdleConnsPerHost:   20,
-	}
-	proxy := &httputil.ReverseProxy{
-		Transport: transport,
-		Rewrite: func(p *httputil.ProxyRequest) {
-			p.SetURL(r.target)
-			p.Out.Header.Del("X-MTD-Backend")
-			p.Out.Header.Set("X-Request-ID", p.In.Header.Get("X-Request-ID"))
-			p.SetXForwarded()
-		},
-		ModifyResponse: func(res *http.Response) error {
-			// Legacy Flask does not set the implementation header.
-			actual := res.Header.Get("X-Analytics-Implementation")
-			if actual != r.backend && !(r.backend == "flask" && actual == "") {
-				return errors.New("unexpected Analytics implementation")
-			}
-			res.Header.Set("X-Request-ID", res.Request.Header.Get("X-Request-ID"))
-			res.Header.Set("X-MTD-Backend", r.backend)
-			return nil
-		},
-		ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
-			code := http.StatusBadGateway
-			var netErr net.Error
-			if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
-				code = http.StatusGatewayTimeout
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Request-ID", req.Header.Get("X-Request-ID"))
-			w.WriteHeader(code)
-			fmt.Fprintln(w, `{"error":"Analytics unavailable"}`)
-		},
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodGet && req.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if req.ContentLength != 0 || req.Header.Get("Upgrade") != "" || req.URL.RawPath != "" {
-			http.Error(w, "invalid request", http.StatusBadRequest)
-			return
-		}
-		switch req.URL.Path {
-		case "/livez":
-			w.WriteHeader(http.StatusOK)
-			return
-		case "/average", "/metrics", "/healthz":
-		default:
-			http.NotFound(w, req)
-			return
-		}
-		start := time.Now()
-		var b [16]byte
-		if _, err := rand.Read(b[:]); err != nil {
-			http.Error(w, "request ID unavailable", http.StatusInternalServerError)
-			return
-		}
-		id := hex.EncodeToString(b[:])
-		req.Header.Set("X-Request-ID", id)
-		out := &response{ResponseWriter: w}
-		ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
-		defer cancel()
-		proxy.ServeHTTP(out, req.WithContext(ctx))
-		if req.URL.Path == "/average" || out.status >= 500 {
-			log.Info("request", "request_id", id, "method", req.Method, "path", req.URL.Path,
-				"backend", r.backend, "selection", "fixed", "target", r.target.Host,
-				"backend_image", r.image, "backend_image_id", r.imageID,
-				"upstream_responded", out.Header().Get("X-MTD-Backend") == r.backend,
-				"status", out.status, "duration_ms", float64(time.Since(start).Microseconds())/1000)
-		}
-	})
-}
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
@@ -145,20 +46,19 @@ func main() {
 		return
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	name := os.Getenv("ANALYTICS_BACKEND")
-	if name == "" {
-		name = "flask"
+	transport := &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: time.Second}).DialContext,
+		ResponseHeaderTimeout: 3500 * time.Millisecond,
+		IdleConnTimeout:       30 * time.Second,
+		MaxIdleConnsPerHost:   20,
+		DisableCompression:    true,
 	}
-	prefix := "BACKEND_"
-	if name == "flask" && os.Getenv("FLASK_URL") != "" {
-		prefix = "FLASK_"
-	}
-	r, err := newRoute(name, os.Getenv(prefix+"URL"), os.Getenv(prefix+"IMAGE"), os.Getenv(prefix+"IMAGE_ID"))
+	p, err := configure(log, transport)
 	if err != nil {
 		log.Error(err.Error())
 		os.Exit(1)
 	}
-	server := &http.Server{Addr: ":5003", Handler: gateway(r, log), ReadHeaderTimeout: 3 * time.Second,
+	server := &http.Server{Addr: ":5003", Handler: p, ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 7 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -172,10 +72,183 @@ func main() {
 		}
 		close(done)
 	}()
-	log.Info("ready", "backend", r.backend, "selection", "fixed", "target", r.target.Host)
+	go p.run(ctx)
+	log.Info("listening", "selection", p.mode)
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Error("listen", "error", err)
 		os.Exit(1)
 	}
 	<-done
+}
+
+// ReverseProxy handles the HTTP forwarding rules. The transport can retry
+// one bodyless read before any bytes have been committed to the caller.
+type attempt struct {
+	pool     *pool
+	selected choice
+	count    int
+}
+
+func (a *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
+	for {
+		r := a.selected
+		a.count++
+		out := req.Clone(req.Context())
+		out.URL.Scheme, out.URL.Host, out.Host = r.target.Scheme, r.target.Host, r.target.Host
+		res, err := a.pool.client.Transport.RoundTrip(out)
+		if err == nil {
+			if !r.matches(res.Header) {
+				res.Body.Close()
+				err = errors.New("backend identity mismatch")
+			} else if res.StatusCode == 200 && req.Method == "GET" {
+				err = a.prepare(res, req.URL.Path)
+			}
+		}
+		if req.Context().Err() != nil {
+			if err == nil {
+				res.Body.Close()
+			}
+			return nil, req.Context().Err()
+		}
+		if err == nil && res.StatusCode < 500 {
+			return res, nil
+		}
+		reason := "transport"
+		if err == nil {
+			reason = fmt.Sprintf("HTTP %d", res.StatusCode)
+		}
+		a.pool.failed(r, reason)
+		next := a.pool.current()
+		if a.count >= 2 || next.route == nil || next.route == r.route {
+			if err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
+		if err == nil {
+			res.Body.Close()
+		}
+		a.pool.log.Warn("retry", "request_id", req.Header.Get("X-Request-ID"), "from", r.backend, "to", next.backend, "reason", reason)
+		a.selected = next
+	}
+}
+
+func (a *attempt) prepare(res *http.Response, path string) error {
+	limit := int64(65536)
+	if path == "/metrics" {
+		limit = 2 << 20
+	}
+	data, err := readBounded(res.Body, limit)
+	if err != nil {
+		return err
+	}
+	if path == "/average" {
+		var v reading
+		if json.Unmarshal(data, &v) != nil || !v.valid() {
+			return errors.New("invalid average response")
+		}
+	} else if path == "/metrics" {
+		data = append(data, []byte("\n"+a.pool.metrics())...)
+		res.Header.Del("ETag")
+	}
+	res.Body = io.NopCloser(bytes.NewReader(data))
+	res.ContentLength = int64(len(data))
+	res.Header.Set("Content-Length", fmt.Sprint(len(data)))
+	return nil
+}
+
+func unavailable(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	fmt.Fprintln(w, `{"error":"No healthy Analytics backend"}`)
+}
+
+func (p *pool) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if req.Method != "GET" && req.Method != "HEAD" {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", 405)
+		return
+	}
+	if req.ContentLength != 0 || req.Header.Get("Upgrade") != "" || req.URL.RawPath != "" {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	switch req.URL.Path {
+	case "/livez":
+		w.WriteHeader(200)
+		return
+	case "/average", "/metrics", "/healthz":
+	default:
+		http.NotFound(w, req)
+		return
+	}
+	start := time.Now()
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		http.Error(w, "request ID unavailable", 500)
+		return
+	}
+	id := hex.EncodeToString(b[:])
+	w.Header().Set("X-Request-ID", id)
+	w.Header().Set("X-MTD-Mode", p.mode)
+	w.Header().Set("Cache-Control", "no-store")
+	a := &attempt{pool: p, selected: p.current()}
+	if a.selected.route == nil {
+		if req.URL.Path == "/metrics" {
+			w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+			io.WriteString(w, p.metrics())
+			return
+		}
+		unavailable(w)
+		p.log.Warn("request", "request_id", id, "path", req.URL.Path, "status", 503, "selection", p.mode, "backend", "none")
+		return
+	}
+	if req.URL.Path == "/healthz" {
+		w.Header().Set("X-MTD-Backend", a.selected.backend)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"status":"ok"}`)
+		return
+	}
+	proxy := &httputil.ReverseProxy{
+		Transport: a,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.Header.Del("Accept-Encoding")
+			pr.Out.Header.Del("X-MTD-Backend")
+			pr.Out.Header.Set("X-Request-ID", id)
+			pr.SetXForwarded()
+		},
+		ModifyResponse: func(res *http.Response) error {
+			for _, key := range []string{"X-Request-ID", "X-MTD-Backend", "X-MTD-Mode", "Cache-Control"} {
+				res.Header.Del(key)
+			}
+			res.Header.Set("X-MTD-Backend", a.selected.backend)
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
+			if p.current().route == nil {
+				unavailable(w)
+				return
+			}
+			code := http.StatusBadGateway
+			var netErr net.Error
+			if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+				code = http.StatusGatewayTimeout
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			fmt.Fprintln(w, `{"error":"Analytics unavailable"}`)
+		},
+	}
+	out := &response{ResponseWriter: w}
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	proxy.ServeHTTP(out, req.WithContext(ctx))
+	if req.URL.Path == "/average" || out.status >= 500 {
+		r := a.selected
+		p.log.Info("request", "request_id", id, "method", req.Method, "path", req.URL.Path,
+			"backend", r.backend, "selection", p.mode, "target", r.target.Host, "attempts", a.count,
+			"backend_image", r.image, "backend_image_id", r.imageID,
+			"upstream_responded", out.Header().Get("X-MTD-Backend") == r.backend,
+			"status", out.status, "duration_ms", float64(time.Since(start).Microseconds())/1000)
+	}
 }

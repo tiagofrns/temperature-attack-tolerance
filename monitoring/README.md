@@ -53,6 +53,17 @@ cache and is not directly comparable with the previous Kubernetes working set.
 Missing counters set `resource_collection_up` to zero. No Docker socket or host
 filesystem mount is needed.
 
+## Proxy rotation
+
+The proxy adds the following series to `/metrics`. Use the JSON `route_change` events for the exact sequence between scrapes. Each process starts its own counters. The proxy also makes functional probes, so aggregate backend request counts include probes.
+
+| Question | PromQL |
+| --- | --- |
+| Selected policy | `mtd_mode == 1` |
+| Current route | `mtd_backend_active == 1` |
+| Ready implementations | `sum(mtd_backend_healthy)` |
+| Changes per reason | `sum by (reason) (increase(mtd_route_changes_total[5m]))` |
+
 ## Queries
 
 Use the [Prometheus query page](http://127.0.0.1:9090/query). The histogram

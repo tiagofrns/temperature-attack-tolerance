@@ -24,8 +24,11 @@ services:
   proxy:
     environment:
       ANALYTICS_BACKEND: ${ANALYTICS_BACKEND:-flask}
-      BACKEND_URL: http://analytics-${ANALYTICS_BACKEND:-flask}:5003
-      BACKEND_IMAGE: ssle-analytics-${ANALYTICS_BACKEND:-flask}:local
+      MTD_MODE: ${MTD_MODE:-static}
+      GO_URL: http://analytics-go:5003
+      GO_IMAGE: ssle-analytics-go:local
+      RUST_URL: http://analytics-rust:5003
+      RUST_IMAGE: ssle-analytics-rust:local
     depends_on:
       analytics-go: {condition: service_started}
       analytics-rust: {condition: service_started}
