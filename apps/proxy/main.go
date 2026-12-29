@@ -90,6 +90,7 @@ func main() {
 // ReverseProxy handles the HTTP forwarding rules. The transport can retry
 // one bodyless read before any bytes have been committed to the caller.
 type attempt struct {
+	Replica
 	pool     *pool
 	selected choice
 	count    int
@@ -262,15 +263,27 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		io.WriteString(w, `{"status":"ok"}`)
 		return
 	}
+	internal := []string{"X-Analytics-Pod", "X-Analytics-Pod-UID", "X-Storage-Request-ID", "X-Storage-Pod"}
 	proxy := &httputil.ReverseProxy{
 		Transport: a,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.Header.Del("Accept-Encoding")
 			pr.Out.Header.Del("X-MTD-Backend")
+			for _, key := range internal {
+				pr.Out.Header.Del(key)
+			}
 			pr.Out.Header.Set("X-Request-ID", id)
 			pr.SetXForwarded()
 		},
 		ModifyResponse: func(res *http.Response) error {
+			a.Pod = res.Header.Get("X-Analytics-Pod")
+			a.UID = res.Header.Get("X-Analytics-Pod-UID")
+			if a.source == "storage" && res.Header.Get("X-Storage-Request-ID") == id {
+				a.Storage = res.Header.Get("X-Storage-Pod")
+			}
+			for _, key := range internal {
+				res.Header.Del(key)
+			}
 			if req.URL.Path == "/average" && res.StatusCode == http.StatusTooManyRequests {
 				a.selected.rejections.Add(1)
 			}
@@ -308,11 +321,12 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		responded := out.Header().Get("X-MTD-Backend") == r.backend
 		duration := float64(time.Since(start).Microseconds()) / 1000
 		if req.Method == "GET" && req.URL.Path == "/average" {
-			p.record(event{ID: id, Backend: r.backend, First: a.first, Responded: responded, Status: out.status, Duration: duration, Value: a.value, Source: a.source})
+			p.record(event{Replica: a.Replica, ID: id, Backend: r.backend, First: a.first, Responded: responded, Status: out.status, Duration: duration, Value: a.value, Source: a.source})
 		}
 		p.log.Info("request", "request_id", id, "method", req.Method, "path", req.URL.Path,
 			"backend", r.backend, "selection", p.mode, "target", r.target.Host, "attempts", a.count,
 			"backend_image", r.image, "backend_image_id", r.imageID,
+			"analytics_pod", a.Pod, "analytics_pod_uid", a.UID, "storage_pod", a.Storage,
 			"upstream_responded", responded, "source", a.source,
 			"status", out.status, "duration_ms", duration)
 	}

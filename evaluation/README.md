@@ -4,7 +4,7 @@ A campanha compara seis percursos. As 60 execuções iniciais cobriram o Flask d
 
 **8 712 respostas corretas em 8 712 pedidos medidos** nas 90 execuções válidas, com 8 280 no Compose e 432 no K3s. Os dois novos destinos fixos acrescentaram 2 904 pedidos. As instâncias de teste usaram `ANALYTICS_RATE_LIMIT_ENABLED=false`, confirmado pela métrica `analytics_rate_limit_per_second`. O limite do laboratório manteve-se ativo.
 
-[Dados das repetições](runs.csv) · [Arranques e rotações](rotations.csv) · [Tolerância a falhas sob carga](failover.md) · [Publicação assinada e rollback](publication.md)
+[Escalabilidade em round-robin](scaling.md) · [Random e round-robin](scaling-random.md) · [Dados das repetições](runs.csv) · [Arranques e rotações](rotations.csv) · [Tolerância a falhas sob carga](failover.md) · [Publicação assinada e rollback](publication.md)
 
 ## O que muda quando o destino é fixo
 
@@ -135,6 +135,6 @@ O aquecimento fica fora dos totais. A primeira tentativa da campanha original fo
 
 Em 26 de dezembro, o limite era de 25 pedidos/s por IP no Compose e de 5 no K3s. Mudaram também as imagens, a atividade do anfitrião e, no K3s, o percurso de rede e a recolha de recursos. Os números das duas datas servem de referência histórica. Não permitem isolar o efeito do limitador na latência.
 
-Estas medições mostram o comportamento sob carga programada numa só máquina. A mistura de implementações e a quantidade de serviços ativos variam entre modos. Os ensaios fixos comparam implementações completas, incluindo os servidores HTTP. Para isolar o custo de rotação seria preciso igualar a distribuição dos destinos e os recursos ativos, alternando a ordem dos ensaios. A capacidade máxima e a escalabilidade horizontal exigem ensaios próprios. A duração da admissão foi medida durante a [publicação e o rollback no K3s](publication.md).
+Estas medições mostram o comportamento sob carga programada numa só máquina. A mistura de implementações e a quantidade de serviços ativos variam entre modos. Os ensaios fixos comparam implementações completas, incluindo os servidores HTTP. Para isolar o custo de rotação seria preciso igualar a distribuição dos destinos e os recursos ativos, alternando a ordem dos ensaios. A [campanha de escalabilidade horizontal](scaling.md) mede o efeito de replicar as três variantes sob a mesma sequência de rotações. A capacidade máxima ficou por determinar. A duração da admissão foi medida durante a [publicação e o rollback no K3s](publication.md).
 
 A [campanha de tolerância a falhas](failover.md) mede separadamente os pedidos perdidos e a recuperação. Mantém a carga média de 20 pedidos/s, distribuindo os pedidos a intervalos de 50 ms para localizar a primeira resposta correta após a falha.

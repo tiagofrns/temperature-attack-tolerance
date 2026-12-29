@@ -41,10 +41,22 @@ curl -i --noproxy '*' http://10.171.72.74:30503/average
 | --- | --- |
 | Variante selecionada | Cabeçalho `X-MTD-Backend` e campo `backend` no JSON |
 | Um pedido entre os das sondas | Cabeçalho `X-Request-ID` e campo `request_id` |
+| Réplica que respondeu | `analytics_pod` e `analytics_pod_uid` no proxy |
+| Leitura confirmada | `storage_pod` no proxy e evento `stats` com o mesmo ID no Storage |
 | Destino interno e imagem configurada | `target`, `backend_image` e `backend_image_id` |
 | Estado HTTP e duração em milissegundos | `status` e `duration_ms` |
 
 O ID da imagem é recolhido durante a instalação. O proxy regista as consultas a `/average` e os erros do destino. Uma verificação de saúde bem-sucedida não produz uma linha de pedido. O sensor está com zero réplicas para conservar as três leituras no volume SQLite. A média é de 25,42 °C enquanto esses dados não mudarem.
+
+Para cruzar um pedido recente, copia o ID completo de **Requests** no Grafana. Os registos locais estão sujeitos à rotação dos logs e à substituição de pods.
+
+```bash
+read -r -p "X-Request-ID: " id
+./infra/incus/bin/incus exec k3s-master -- k3s kubectl -n proxy logs -l app=proxy --tail=-1 --since=15m | grep -F -- "$id"
+./infra/incus/bin/incus exec k3s-master -- k3s kubectl -n core logs deploy/storage --since=15m | grep -F -- "$id"
+```
+
+O Storage em `core` usa a imagem local construída por `./infra/incus/storage build`. Após rever o ID produzido, `./infra/incus/storage deploy sha256:…` importa essa imagem e atualiza o Deployment no mesmo nó, com o PVC existente. Durante a troca, a réplica antiga atende pedidos até a nova ficar pronta. O comando repõe a estratégia `Recreate` no fim. As variantes e o proxy seguem a publicação assinada.
 
 ## 3. Selecionar o modo ou a variante
 

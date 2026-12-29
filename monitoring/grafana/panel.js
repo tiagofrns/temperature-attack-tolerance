@@ -22,11 +22,25 @@ const image = v => v?.image?.startsWith('10.171.72.91:5050/')
 const read = k => sessionStorage.getItem('mtd.route.'+k);
 const save = (k,v) => sessionStorage.setItem('mtd.route.'+k,v);
 const recent = requests[0];
+const replica = e => e?.responded && e.pod ? e.pod.split('-').pop() : '—';
+const storage = e => e?.storagePod ? 'ID matched' : e?.source==='storage' ? 'Unconfirmed'
+  : e?.source==='fallback' ? 'Fallback' : e?.source==='cache' ? 'Cache' : e?.status===429 ? 'Skipped' : '—';
+
+function trace(e, selected) {
+  if (!e) return '';
+  const field = (label, value) => `<span><b>${label}</b> <span class="identifier">${esc(value)}</span></span>`;
+  return `<div class="trace">
+    ${field('Request ID', e.id)}
+    ${field('Analytics pod', e.responded ? e.pod : null)}
+    ${field('Storage', e.storagePod || storage(e))}
+    ${selected ? field('Pod UID', e.podUID) + field('Image digest', variants[e.backend]?.imageID) : ''}
+  </div>`;
+}
 
 // Trace one completed request. The current deployment remains visible above it.
 function diagram(e, faded) {
   const b = e?.backend;
-  const hit = e?.source === 'storage';
+  const hit = Boolean(e?.storagePod);
   const lines = [], nodes = [];
   function node(x,y,w,name,detail,on,tip='') {
     nodes.push(`<g transform="translate(${x} ${y})" class="node ${x===690?"backend":""} ${on?'used':''}">
@@ -40,16 +54,17 @@ function diagram(e, faded) {
   }
   node(93,110,156,'Client','GET /average',!!e);
   node(365,110,166,'MTD Proxy',mode,!!e);
-  node(1007,110,156,'Storage', hit ? 'GET /stats' : sources[e?.source] || '—',hit);
+  node(1007,110,156,'Storage',storage(e),hit,e?.storagePod);
   line('M171 110H279',279,110,!!e);
   labels.forEach((key,i) => {
     const y = 38 + i*72, v = variants[key], used = b===key;
-    const detail = !v ? 'Not configured' : !used && !v.healthy ? 'Unavailable' : v.target.replace(/\.analytics\.svc\.cluster\.local/, '');
-    node(690,y,226,names[key],detail,used,[v?.target,v?.image,v?.imageID].filter(Boolean).join('\n'));
+    const detail = used && e.pod ? 'Pod · '+replica(e) : !v ? 'Not configured'
+      : !used && !v.healthy ? 'Unavailable' : v.target.replace(/\.analytics\.svc\.cluster\.local/, '');
+    node(690,y,226,names[key],detail,used,[used && e.pod,used && e.podUID,v?.target,v?.image,v?.imageID].filter(Boolean).join('\n'));
     line(`M448 110H510V${y}H574`,574,y,used);
     line(`M803 ${y}H863V110H926`,926,110,used && hit);
   });
-  const path = [e && 'Client', e && 'MTD Proxy', names[b], sources[e?.source]].filter(Boolean).join(' → ');
+  const path = [e && 'Client', e && 'MTD Proxy', names[b], e?.pod, hit ? e.storagePod : e && storage(e)].filter(Boolean).join(' → ');
   return `<svg role="img" aria-label="${esc(path)}" class="flow ${faded?'old':e?.status>=400?'failed':''}" viewBox="0 0 1100 220">
     ${lines.join('')}${nodes.join('')}</svg>`;
 }
@@ -61,7 +76,9 @@ function rows(rotations, selected) {
   return requests.map(r => `<button data-id="${esc(r.id)}" class="record" aria-pressed="${selected === r.id}">
     <span>${precise(r.at)}</span><span title="${esc(r.id)}">${esc(r.id.slice(0,12))}</span>
     <span>${r.first ? names[r.first]+' → ' : ''}${names[r.backend]}</span>
-    <span title="${esc(variants[r.backend]?.imageID)}">${image(variants[r.backend])}</span>
+    <span title="${esc(r.pod)}&#10;${esc(r.podUID)}">${esc(replica(r))}</span>
+    <span title="${esc(variants[r.backend]?.imageID)}">${esc(variants[r.backend]?.imageID?.replace(/^sha256:/,'').slice(0,12) || variants[r.backend]?.image)}</span>
+    <span title="${esc(r.storagePod || sources[r.source])}">${storage(r)}</span>
     <span class="${r.status!==200?'warn':''}">${esc(r.status)}</span>
     <span>${number(r.ms)}</span><span>${number(r.value)}</span></button>`).join('');
 }
@@ -122,9 +139,9 @@ function render() {
   const idle = !recent || Date.now()-recent.at > 10000;
   const v = variants[active];
   const columns = rotations ? ['Time','From','To','Image','Reason']
-    : ['Time','Request ID','Backend','Image','HTTP','Duration (ms)','Mean (°C)'];
+    : ['Time','Request ID','Backend','Pod','Image','Storage','HTTP','ms','°C'];
   const counts = rotations && labels.map(key=>names[key]+' '+requests.filter(r=>r.responded && r.backend===key).length);
-  const title = selected ? e ? `Request at ${precise(e.at)} · ${names[e.backend]} · ${image(variants[e.backend])}` : 'Request no longer in history'
+  const title = selected ? e ? `Request at ${precise(e.at)}` : 'Request no longer in history'
     : idle ? 'No recent requests' : '';
   root.innerHTML = `
     <div class="topline">
@@ -134,6 +151,7 @@ function render() {
     </div>
     ${read('details') ? `<div class="full-id">${esc(v?.image)}<br>${esc(v?.imageID)}</div>` : ''}
     ${supply ? '' : `<div class="drawing">${diagram(e, !selected && (stale || idle))}</div>`}
+    ${!supply && !rotations ? trace(e, selected) : ''}
     <div class="tabs">
       <button data-tab="requests" aria-pressed="${!rotations && !supply}">Requests</button>
       <button data-tab="changes" aria-pressed="${rotations}">Rotations</button>

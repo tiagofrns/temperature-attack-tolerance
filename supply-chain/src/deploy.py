@@ -64,6 +64,8 @@ def deployment(label, mode="random"):
                                      valueFrom={"secretKeyRef":{"name":"mtd-dashboard","key":"token"}}))
         container["livenessProbe"] = {"httpGet":{"path":"/livez","port":5003},"periodSeconds":10}
     else:
+        for key, field in (("POD_NAME", "metadata.name"), ("POD_UID", "metadata.uid")):
+            container["env"].append(dict(name=key, valueFrom={"fieldRef":{"fieldPath":field}}))
         pod["volumes"] = [dict(name="protection",hostPath=dict(path="/var/lib/analytics-protection/analytics",type="Directory"))]
         container["volumeMounts"] = [dict(name="protection",mountPath="/run/analytics-protection",readOnly=True)]
     return dict(apiVersion="apps/v1",kind="Deployment",metadata=dict(name=name,namespace=namespace(component)),

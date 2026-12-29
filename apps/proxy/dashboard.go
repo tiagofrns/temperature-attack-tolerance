@@ -36,6 +36,7 @@ func (h *history[T]) newestFirst() []T {
 }
 
 type event struct {
+	Replica
 	At        int64           `json:"at"`
 	ID        string          `json:"id"`
 	Backend   string          `json:"backend"`
@@ -45,6 +46,13 @@ type event struct {
 	Duration  float64         `json:"ms"`
 	Value     json.RawMessage `json:"value,omitempty"`
 	Source    string          `json:"source,omitempty"`
+}
+
+// Only the final response can identify the replica. Never derive it from a Service IP.
+type Replica struct {
+	Pod     string `json:"pod,omitempty"`
+	UID     string `json:"podUID,omitempty"`
+	Storage string `json:"storagePod,omitempty"`
 }
 
 type change struct {

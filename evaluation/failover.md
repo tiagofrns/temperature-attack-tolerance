@@ -86,3 +86,21 @@ Nos 18 ensaios, o cliente recebeu **5 858 respostas corretas, 920 erros HTTP 503
 - **Cliente e proxy.** Os 6 778 pedidos com resposta HTTP foram cruzados por ID com os registos do proxy. Todas as respostas corretas tinham o destino esperado e `source=storage`. Para os 422 timeouts, o cliente não recebeu ID. Os registos restantes do proxy coincidiram por ordem e por instante de início, com diferença máxima de 2,3 ms. Os 281 registos HTTP 502 e 141 registos HTTP 503 correspondentes não foram somados às perdas do cliente.
 - **Wazuh.** Os 36 eventos de encaminhamento foram reproduzidos em `wazuh-logtest` com o prefixo de registo do K3s. As 12 comutações ativaram a regra 100313 (nível 8), as seis indisponibilidades a 100314 (nível 14) e as 18 readmissões a 100312 (nível 5). A verificação cobre a classificação em isolamento. Não mede a entrega ao índice do Wazuh em tempo real.
 - **Limites.** A campanha cobre a falha de uma variante de cada vez em Compose. O proxy e o Storage permaneceram disponíveis. O maior atraso no envio foi de 39,5 ms durante a indisponibilidade do Flask no terceiro ensaio de paragem em modo fixo. Nos restantes ensaios, o atraso máximo foi inferior a 1,5 ms. Os dados brutos, o gerador e os registos ficaram no arquivo local `failover-20261229`.
+
+## Alertas reais no Wazuh
+
+Em 29 de dezembro de 2026, verificámos a entrega dos eventos do proxy `814de34a4454` em modo `random` no K3s. Cruzámos a hora original, o tipo de evento, os destinos e o identificador do pod com os documentos do agente `k3s-node1` no índice `wazuh-alerts-4.x-2026.12.29`.
+
+No primeiro ensaio, reduzimos o Rust a zero réplicas durante 8 s. O pod em encerramento continuou a responder até à substituição. Os 17 pedidos observados tiveram HTTP 200 e o Wazuh registou a rotação agendada. Não houve falha detetada.
+
+No segundo ensaio, logo após uma rotação para Go, reduzimos o Deployment a zero réplicas e limitámos a 1 s o prazo de encerramento apenas do pod retirado. Pediu-se a reposição da réplica 9,16 s após o início da operação. O K3s criou outro pod com o mesmo digest assinado. O proxy, o Flask e o Rust mantiveram os identificadores e os contadores de reinícios.
+
+| Evento | Proxy (UTC) | Alerta Wazuh (UTC) | Regra | Nível | Grupo |
+| --- | --- | --- | --- | --- | --- |
+| Rotação de Flask para Go | 18:33:53,243 | 18:33:54,441 | `100311` | 3 | `operations` |
+| Falha do Go e mudança para Flask | 18:33:55,037 | 18:33:56,430 | `100313` | 8 | `incidents` |
+| Go novamente elegível | 18:34:07,658 | 18:34:08,420 | `100312` | 5 | `operations` |
+
+O proxy passou **12,621 s** com o Go fora da seleção. O pedido que encontrou a falha de transporte manteve o mesmo ID na segunda tentativa e recebeu HTTP 200 do Flask em 11,246 ms no total. Entre 18:33:50 e 18:34:11 UTC, os 20 IDs distintos de `/average` tiveram HTTP 200, 12 deles entre a falha e a readmissão. A carga era a habitual do laboratório. A hora do Wazuh indica a geração do alerta, não o instante em que o documento ficou pesquisável.
+
+Para rever a sequência no Wazuh, selecionar esse intervalo e filtrar por `agent.name:"k3s-node1" AND rule.groups:mtd`. Os registos originais ficaram no arquivo local `wazuh-20261229`.

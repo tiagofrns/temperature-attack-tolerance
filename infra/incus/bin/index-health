@@ -1,11 +1,29 @@
 #!/bin/bash
 set -euo pipefail
-incus exec wazuh-container -- bash -se <<'EOF'
+"$(dirname "$0")/incus" exec wazuh-container -- bash -se <<'EOF'
+set -o pipefail
 cd /etc/wazuh-indexer/certs
 query() { curl --fail --silent --show-error --max-time 10 --cacert root-ca.pem --cert admin.pem --key admin-key.pem "https://127.0.0.1:9200/$1"; }
 query '_cluster/health?filter_path=status,number_of_nodes,unassigned_shards,active_primary_shards'
 echo
-query '_cluster/settings?filter_path=*.cluster.blocks,*.cluster.routing.allocation.disk.watermark'
-echo
 query '_cat/allocation?v&h=disk.avail,disk.total,disk.percent,node'
+# A green cluster can still be unable to create tomorrow's alert index.
+query '_cluster/settings?include_defaults=true&flat_settings=true' | python3 -c '
+import json, sys
+settings = json.load(sys.stdin)
+def effective(key):
+    for section in ("transient", "persistent", "defaults"):
+        if key in settings.get(section, {}):
+            return settings[section][key]
+    sys.exit(f"Missing indexer setting {key}")
+
+for name in ("low", "high", "flood_stage"):
+    print(name, effective("cluster.routing.allocation.disk.watermark." + name))
+for name in ("create_index", "read_only", "read_only_allow_delete"):
+    key = "cluster.blocks." + name
+    value = effective(key)
+    print(key, value)
+    if str(value).lower() != "false":
+        sys.exit(f"Wazuh index creation blocked by {key}")
+'
 EOF

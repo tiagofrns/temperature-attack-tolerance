@@ -35,6 +35,8 @@ struct Metrics {
 }
 
 struct Analytics {
+    pod: String,
+    pod_uid: String,
     storage: String,
     lease: String,
     http: Agent,
@@ -45,10 +47,12 @@ struct Analytics {
 }
 
 impl Analytics {
-    fn fetch(&self, req: &Request) -> Option<Option<f64>> {
+    fn fetch(&self, id: Option<&str>, storage_pod: &mut Option<String>) -> Option<Option<f64>> {
         let mut request = self.http.get(&self.storage);
-        if let Some(id) = req.headers().iter().find(|h| h.field.equiv("X-Request-ID")) {
-            request = request.header("X-Request-ID", id.value.as_str());
+        if let Some(id) = id {
+            request = request
+                .header("X-Request-ID", id)
+                .header("X-Analytics-Pod", &self.pod);
         }
         self.metrics.lock().unwrap().storage += 1;
         let mut response = request.call().ok()?;
@@ -61,7 +65,20 @@ impl Analytics {
             .limit(65536)
             .read_to_vec()
             .ok()?;
-        average(&bytes)
+        let value = average(&bytes)?;
+        let headers = response.headers();
+        if id.is_some()
+            && headers
+                .get("X-Storage-Request-ID")
+                .and_then(|v| v.to_str().ok())
+                == id
+        {
+            *storage_pod = headers
+                .get("X-Storage-Pod")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+        }
+        Some(value)
     }
 
     fn admit(&self, ip: IpAddr) -> (bool, usize) {
@@ -102,6 +119,13 @@ impl Analytics {
     }
 
     fn serve(&self, req: Request) {
+        let id = req
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("X-Request-ID"))
+            .map(|h| h.value.as_str())
+            .filter(|s| !s.is_empty());
+        let mut storage_pod = None;
         let path = req.url().split('?').next().unwrap_or("");
         let mut remaining = None;
         let mut content = "application/json";
@@ -122,9 +146,10 @@ impl Analytics {
                     remaining = Some(left);
                     let (status, result) = if !ok {
                         (429, json!({"error":"Too many requests"}))
-                    } else if let Some(val) = self
-                        .cache
-                        .query(self.cache.active(&self.lease), || self.fetch(&req))
+                    } else if let Some(val) =
+                        self.cache.query(self.cache.active(&self.lease), || {
+                            self.fetch(id, &mut storage_pod)
+                        })
                     {
                         (200, val)
                     } else {
@@ -133,6 +158,9 @@ impl Analytics {
                             json!({"error":"Storage unavailable or invalid response"}),
                         )
                     };
+                    if result["cached"] != false {
+                        storage_pod = None;
+                    }
                     let mut m = self.metrics.lock().unwrap();
                     *m.statuses.entry(status).or_default() += 1;
                     if result["cache_fallback"] == true {
@@ -150,6 +178,14 @@ impl Analytics {
         header("Content-Type", content);
         header("X-Analytics-Implementation", "rust");
         if let Some(left) = remaining {
+            header("X-Analytics-Pod", &self.pod);
+            if !self.pod_uid.is_empty() {
+                header("X-Analytics-Pod-UID", &self.pod_uid);
+            }
+            if let (Some(id), Some(pod)) = (id, storage_pod) {
+                header("X-Storage-Request-ID", id);
+                header("X-Storage-Pod", &pod);
+            }
             header("Cache-Control", "no-store");
             if self.limit != 0 {
                 header("X-RateLimit-Limit", &self.limit.to_string());
@@ -178,6 +214,8 @@ fn main() {
         .timeout_recv_response(Some(Duration::from_secs(2)))
         .build();
     let service = Analytics {
+        pod: env::var("POD_NAME").unwrap_or_else(|_| env_or("HOSTNAME", "")),
+        pod_uid: env_or("POD_UID", ""),
         storage: format!(
             "{}/stats",
             env_or("STORAGE_URL", "http://127.0.0.1:5002").trim_end_matches('/')

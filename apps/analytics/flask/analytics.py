@@ -2,12 +2,13 @@ import json
 import math
 import os
 import re
+import socket
 import stat
 import threading
 import time
 
 import requests
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, g, jsonify, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from prometheus_client import CollectorRegistry, Counter, Gauge, CONTENT_TYPE_LATEST, generate_latest
@@ -16,6 +17,8 @@ STORAGE_TIMEOUT = (1, 2)  # Leave response-processing margin within the client r
 CACHE_TTL = 5
 MAX_STALE_AGE = 10
 PROTECTION_SECONDS = 60
+POD = os.getenv('POD_NAME') or socket.gethostname()
+POD_UID = os.getenv('POD_UID', '')
 
 
 class StorageUnavailable(Exception):
@@ -159,16 +162,19 @@ LEASE = ProtectionLease(os.getenv('ANALYTICS_PROTECTION_FILE', '/run/analytics-p
 CACHE = ProtectiveCache(LEASE)
 
 
-def fetch_average():
+def fetch_average(request_id=None):
+    headers = {'X-Request-ID': request_id, 'X-Analytics-Pod': POD} if request_id else {}
     try:
         STORAGE_REQUESTS.inc()
-        response = requests.get(f'{STORAGE_URL}/stats', timeout=STORAGE_TIMEOUT)
+        response = requests.get(f'{STORAGE_URL}/stats', headers=headers, timeout=STORAGE_TIMEOUT)
         response.raise_for_status()
         data = response.json()
         count, total = data['measurements'], data['sum_temperature']
         if type(count) is not int or count < 0 or type(total) not in (int, float) or not math.isfinite(total):
             raise ValueError('Invalid statistics')
         average = round(total / count, 2) if count > 0 else None
+        if request_id and response.headers.get('X-Storage-Request-ID') == request_id:
+            g.storage_pod = response.headers.get('X-Storage-Pod')
         return {'average_temperature': average}
     except (requests.RequestException, ValueError, KeyError, TypeError, OverflowError) as error:
         raise StorageUnavailable('Storage unavailable or invalid response') from error
@@ -177,6 +183,10 @@ def fetch_average():
 @app.after_request
 def record_average_request(response):
     if request.endpoint == 'average_temp':
+        response.headers['X-Analytics-Implementation'] = 'flask'
+        response.headers['X-Analytics-Pod'] = POD
+        if POD_UID:
+            response.headers['X-Analytics-Pod-UID'] = POD_UID
         HTTP_REQUESTS.labels(status=str(response.status_code)).inc()
         # Intermediaries must not extend our explicit freshness policy.
         response.headers['Cache-Control'] = 'no-store'
@@ -191,13 +201,18 @@ def health():
 @app.route('/average', methods=['GET'])
 @limiter.limit(f"{RATE_LIMIT} per second")
 def average_temp():
+    request_id = request.headers.get('X-Request-ID')
     try:
-        result = CACHE.query(fetch_average)
+        result = CACHE.query(lambda: fetch_average(request_id))
     except StorageUnavailable:
         return jsonify({'error': 'Storage unavailable or invalid response'}), 502
     if result['cached']:
         CACHE_RESPONSES.labels(reason='fallback' if result['cache_fallback'] else 'fresh').inc()
-    return jsonify(result)
+    response = jsonify(result)
+    if not result['cached'] and g.get('storage_pod'):
+        response.headers['X-Storage-Request-ID'] = request_id
+        response.headers['X-Storage-Pod'] = g.storage_pod
+    return response
 
 
 @app.errorhandler(429)

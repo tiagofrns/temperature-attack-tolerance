@@ -130,4 +130,43 @@ Os 54 IDs do gerador coincidiram com os registos do proxy. Houve 53 respostas HT
 
 Com o proxy assinado `814de34a4454` em `random`, observámos quatro rotações entre 18:18:06 e 18:19:50 UTC, de Flask para Go, Rust, Go e Flask. Os 95 pedidos a `/average` devolveram HTTP 200 (26 Flask, 50 Go, 19 Rust). Em sete recolhas a cada 15 s, a série antiga saltou duas vezes de 0 para 2. Os três contadores novos permaneceram a zero e nenhuma das duas regras entrou em estado pendente ou ativo. Os oito alvos do Prometheus estavam disponíveis.
 
-A rejeição deliberada ocorreu apenas no ambiente isolado. O K3s manteve o tráfego habitual. Os registos e as séries ficaram no arquivo local `ratelimit-20261229`.
+Nesse ensaio, a rejeição deliberada ocorreu apenas no ambiente isolado. O K3s manteve o tráfego habitual. Os registos e as séries ficaram no arquivo local `ratelimit-20261229`.
+
+### Entrega e resolução no Alertmanager
+
+Em 29 de dezembro de 2026, com o proxy em `random` e o limite normal ativo no K3s, fizemos quatro leituras bem-sucedidas e parámos na primeira rejeição. O proxy registou HTTP 429 em Rust, numa tentativa, com o ID `d15115a027d14af98f35544530dd6e3f`. Consultámos as regras do Prometheus, a API `/api/v2/alerts` e os contadores do Alertmanager a cada segundo.
+
+| Hora UTC | Prometheus · `AnalyticsRateLimitRejections` | Alertmanager |
+| --- | --- | --- |
+| 19:19:15 | Inativo no início do ensaio | Sem alertas ativos |
+| 19:19:33 | Pendente para Rust | Ainda sem entrega |
+| 19:19:47 | Em disparo | Alerta ativo, `backend=rust`, fingerprint `616890966e9a23cd`. Contador `firing` de 21 para 22 |
+| 19:20:17 | Inativo | Alerta ausente. Contador `resolved` de 106 para 107 |
+
+Observámos a entrega cerca de 32 s após o HTTP 429 e a resolução cerca de 30 s depois. O Alertmanager recebeu a resolução antes da expiração inicialmente prevista para as 19:23:47 UTC. O Prometheus registou zero erros e zero notificações descartadas no envio.
+
+O recetor `discard` termina aqui o percurso deste aviso. O contador de notificações por webhook manteve-se em 2. A regra `AnalyticsClientImpact` não disparou. Este ensaio cobre a comunicação entre Prometheus e Alertmanager. Os recetores de Wazuh e correio usam `send_resolved: false` no Incus.
+
+### Propagação do ID no Flask
+
+Em Docker isolado, ligámos o proxy em Go em modo fixo ao Flask e ao Storage com SQLite temporário. Durante o ensaio, registámos o cabeçalho recebido nas duas aplicações. O ID `b2a62b029da72b9ae784958fbd311e13` coincidiu na resposta ao cliente, no JSON do proxy, na entrada do Flask e em `GET /stats`. A consulta devolveu HTTP 200 e 24 °C sem cache.
+
+Noutro ensaio, quatro pedidos concorrentes chegaram ao Storage com os três IDs fornecidos e uma leitura sem ID. Um cabeçalho de controlo não foi reencaminhado. A resposta em cache e a rejeição HTTP 429 não geraram leituras adicionais.
+
+No K3s, o Cosign assinou a imagem Flask `4ab3ddfbfcd7` após aprovação. Confirmámos que o ficheiro `analytics.py` instalado tem o mesmo SHA-256 do código testado. O proxy manteve a imagem `814de34a4454`, o modo `random` e a porta 30503. A revisão anterior do Flask ficou com zero réplicas. Para a repor, é preciso voltar a ativar essa revisão antes de repor a rota anterior do proxy. A instrumentação de teste do Storage ficou restrita ao Docker.
+
+Após uma rotação para Flask, às 19:24:10 UTC, o pedido `b7594057f4ec5e3650bdd614d11415c5` devolveu HTTP 200 e 25,42 °C sem cache. O JSON do proxy indica `flask-4ab3ddfbfcd7.analytics.svc.cluster.local:5003`, uma tentativa e 5,413 ms. No K3s, a confirmação do ID abrange a resposta ao cliente e o registo do proxy.
+
+### Correlação por réplica
+
+Em 29 de dezembro, entre as 19:34:23 e as 19:35:10 UTC, enviámos 24 pares de pedidos concorrentes ao proxy `f345da188066` em `random`, com duas réplicas de cada variante e a quota normal. Os 48 pedidos devolveram HTTP 200 e 25,42 °C. Cruzámos cada ID da resposta com uma linha do proxy e uma linha de `GET /stats` no Storage. Para cada pod, comparámos o UID e o digest registados pelo proxy com `metadata.uid` e `status.containerStatuses[0].imageID` do K3s. As 48 comparações coincidiram.
+
+| Variante | Prefixo do digest | Sufixo do pod e pedidos servidos | Total |
+| --- | --- | --- | ---: |
+| Flask | `363a025bae4e` | `b7z6k` (12), `26d5l` (8) | 20 |
+| Go | `93f959d4ff84` | `9xjx4` (11), `j4jzf` (11) | 22 |
+| Rust | `ddf5c166ebf8` | `n82jz` (3), `phpn7` (3) | 6 |
+
+No Grafana, selecionámos o pedido `eef41d465ce1433522d406dced8b3ca9`. O painel mostrou `flask-363a025bae4e-67f56d5b55-26d5l`, UID `7fd027c6-228e-4cb4-a88c-5ba18745c6f2` e Storage `storage-84dcd77b67-pqt4l`. O Storage registou a leitura às 19:34:27,324 UTC e o proxy terminou a resposta às 19:34:27,328 UTC. O UID distingue a réplica mesmo depois de o número de pods voltar a um por variante.
+
+Num primeiro ensaio, a escrita concorrente do Storage juntou eventos JSON na mesma linha. A versão local `7a179f32114c` serializa a escrita. Antes de repetir o ensaio no K3s, validámos 240 linhas JSON distintas em 240 leituras com 12 clientes locais. Num teste separado com cache ativa em Docker, cada variante devolveu uma média nova, duas em cache e um HTTP 429. Só os três pedidos com leitura nova indicaram confirmação do Storage.

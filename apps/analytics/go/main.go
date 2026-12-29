@@ -40,6 +40,7 @@ func average(data []byte) (*float64, error) {
 }
 
 type service struct {
+	pod, podUID                   string
 	storage                       string
 	client                        http.Client
 	cache                         cache
@@ -50,13 +51,14 @@ type service struct {
 	storageCalls, fresh, fallback int
 }
 
-func (s *service) fetch(ctx context.Context, id string) (*float64, error) {
+func (s *service) fetch(ctx context.Context, id string, headers http.Header) (*float64, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", s.storage+"/stats", nil)
 	if err != nil {
 		return nil, err
 	}
 	if id != "" {
 		req.Header.Set("X-Request-ID", id)
+		req.Header.Set("X-Analytics-Pod", s.pod)
 	}
 	s.mu.Lock()
 	s.storageCalls++
@@ -73,7 +75,12 @@ func (s *service) fetch(ctx context.Context, id string) (*float64, error) {
 	if err != nil || len(raw) > 65536 {
 		return nil, fmt.Errorf("invalid response")
 	}
-	return average(raw)
+	value, err := average(raw)
+	if err == nil && id != "" && res.Header.Get("X-Storage-Request-ID") == id {
+		headers.Set("X-Storage-Request-ID", id)
+		headers.Set("X-Storage-Pod", res.Header.Get("X-Storage-Pod"))
+	}
+	return value, err
 }
 
 func (s *service) admit(peer string, h http.Header) bool {
@@ -140,6 +147,10 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Analytics-Pod", s.pod)
+	if s.podUID != "" {
+		w.Header().Set("X-Analytics-Pod-UID", s.podUID)
+	}
 	status := 200
 	var body any
 	var result reading
@@ -148,7 +159,13 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body = map[string]string{"error": "Too many requests"}
 	} else {
 		var err error
-		result, err = s.cache.query(func() (*float64, error) { return s.fetch(r.Context(), r.Header.Get("X-Request-ID")) })
+		result, err = s.cache.query(func() (*float64, error) {
+			return s.fetch(r.Context(), r.Header.Get("X-Request-ID"), w.Header())
+		})
+		if err != nil || result.Cached {
+			w.Header().Del("X-Storage-Request-ID")
+			w.Header().Del("X-Storage-Pod")
+		}
 		if err != nil {
 			status = 502
 			body = map[string]string{"error": "Storage unavailable or invalid response"}
@@ -180,7 +197,9 @@ func main() {
 	default:
 		log.Fatal("invalid rate limit flag")
 	}
+	hostname, _ := os.Hostname()
 	s := &service{
+		pod: env("POD_NAME", hostname), podUID: os.Getenv("POD_UID"),
 		storage: strings.TrimRight(env("STORAGE_URL", "http://127.0.0.1:5002"), "/"),
 		client:  http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: time.Second}).DialContext, ResponseHeaderTimeout: 2 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		cache:   cache{path: env("ANALYTICS_PROTECTION_FILE", "/run/analytics-protection/cache.json")},

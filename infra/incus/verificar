@@ -7,6 +7,12 @@ kubectl get nodes
 kubectl get deployments,pvc
 kubectl rollout status deployment/temperature-client --timeout=45s
 bin/client-checksums | kubectl exec -i deployment/temperature-client -- sha256sum --check -
+sha256sum ../../apps/pipeline/storage.py | sed 's#  .*/#  /app/#' |
+  kubectl exec -i deployment/storage -- sha256sum --check -
+flask=$(cut -d: -f3 ../../supply-chain/.local/flask.ref | cut -c1-12)
+[[ "$flask" =~ ^[0-9a-f]{12}$ ]]
+sha256sum ../../apps/analytics/flask/analytics.py | sed 's#  .*/#  /app/#' |
+  incus exec k3s-master -- k3s kubectl -n analytics exec -i deployment/flask-"$flask" -- sha256sum --check -
 [[ $(kubectl get service analytics -o jsonpath='{.spec.externalName}') == mtd.proxy.svc.cluster.local ]]
 protected() { incus exec k3s-master -- k3s kubectl --request-timeout=8s -n proxy "$@"; }
 [[ $(protected get service mtd -o jsonpath='{.spec.ports[0].nodePort}') == 30503 ]]

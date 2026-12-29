@@ -1,0 +1,43 @@
+#!/bin/bash
+# Keep the existing SQLite volume and the application dependencies used by Compose.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export PATH="$PWD/infra/incus/bin:$PATH"
+kubectl() { incus exec k3s-master -- k3s kubectl -n core "$@"; }
+
+case "${1:-}" in
+  build)
+    docker image inspect temperature-attack-tolerance-baseline:local >/dev/null 2>&1 ||
+      docker compose build storage
+    docker build --network=none --pull=false -q -f - . <<'DOCKER'
+FROM temperature-attack-tolerance-baseline:local
+COPY apps/pipeline/storage.py /app/storage.py
+CMD ["python", "/app/storage.py"]
+DOCKER
+    ;;
+  deploy)
+    id=${2:?Indica o ID completo da imagem local aprovada}
+    [[ "$id" =~ ^sha256:[a-f0-9]{64}$ ]]
+    sha256sum apps/pipeline/storage.py | sed 's#  apps/pipeline/#  /app/#' |
+      docker run -i --rm --network none --read-only --entrypoint sha256sum "$id" --check -
+    tag="storage:${id:7:16}"
+    infra/incus/bin/import-image "$id" "$tag"
+    # Both pods must share the same node and PVC during the brief handover.
+    [[ $(kubectl get deploy storage -o jsonpath='{.spec.template.spec.nodeSelector.kubernetes\.io/hostname}') == k3s-node1 ]]
+    [[ $(kubectl get deploy storage -o jsonpath='{.spec.strategy.type}') == Recreate ]]
+    old=$(kubectl get deploy storage -o jsonpath='{.spec.template.spec.containers[0].image}')
+    image="docker.io/library/$tag"
+    if [[ "$image" != "$old" ]]; then
+      kubectl patch deploy storage --type=merge -p '{"spec":{"strategy":{"type":"RollingUpdate","rollingUpdate":{"maxUnavailable":0,"maxSurge":1}}}}'
+      restore_strategy() { kubectl patch deploy storage --type=merge -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'; }
+      trap restore_strategy EXIT
+      if ! kubectl set image deployment/storage storage="$image" ||
+         ! kubectl rollout status deployment/storage --timeout=90s; then
+        kubectl set image deployment/storage storage="$old"
+        kubectl rollout status deployment/storage --timeout=90s
+        exit 1
+      fi
+    fi
+    ;;
+  *) echo "Uso: $0 build | deploy sha256:..." >&2; exit 2 ;;
+esac

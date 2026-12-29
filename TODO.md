@@ -10,10 +10,10 @@ O enunciado local `docs/requirements.pdf` (slides 2, 3 e 5 a 11) pede duas falha
 
 | Área | Já funciona | Próximo passo |
 | --- | --- | --- |
-| MTD | [Zero perdas nos modos automáticos após a correção](evaluation/failover.md) em 4 800 pedidos no Compose. Proxy assinado `814de34a4454` ativo no K3s em `random` | Avaliar a quota partilhada pelo cliente e pelas verificações |
+| MTD | [Zero perdas nos modos automáticos após a correção](evaluation/failover.md) em 4 800 pedidos no Compose. Proxy assinado `f345da188066` ativo no K3s em `random` | Avaliar a quota partilhada pelo cliente e pelas verificações |
 | Cadeia de fornecimento | [Publicação, rollback e falha simultânea do Sigstore e do Flask](evaluation/publication.md) validados no K3s | Incluir os resultados e os limites dos ensaios no relatório |
-| Monitorização | [Alertas HTTP 429 por variante](evaluation/publication.md#alertas-http-429-durante-as-rotações), Alertmanager, Wazuh e diagrama MTD no Grafana | Resolver o bloqueio de novos índices no Wazuh |
-| Desempenho | [Seis percursos avaliados em Compose e K3s](evaluation/README.md), recuperação sob carga e admissão no K3s | Distinguir o limite de pedidos da capacidade das réplicas |
+| Monitorização | [Alertmanager](evaluation/publication.md#entrega-e-resolução-no-alertmanager), Wazuh e [correlação de 48 pedidos com seis réplicas](evaluation/publication.md#correlação-por-réplica) no Grafana e nos registos | Vigiar o espaço em disco e associar o resultado da validação do cliente |
+| Desempenho | [Seis percursos](evaluation/README.md) e [comparação de random e round-robin](evaluation/scaling-random.md) no K3s | Explicar o ganho de latência e o custo de memória no relatório |
 
 **Próximo passo.** Consolidar os resultados no relatório e preparar a demonstração. Distinguir a continuidade do serviço, a reposição da admissão e a recuperação da variante.
 
@@ -32,13 +32,15 @@ O enunciado local `docs/requirements.pdf` (slides 2, 3 e 5 a 11) pede duas falha
 
 ## 1. Medir a aplicação atual · 26 dez.
 
-- [ ] Rever a ocupação do disco antes de acrescentar Loki. Em 29 de dezembro, o indexador do Wazuh estava em estado `green`, com 89% de ocupação e `cluster.blocks.create_index=true`. Aceitou eventos no índice atual, mas pode falhar na mudança de índice. Confirmar que volta a ser possível criar índices após recuperar espaço.
+- [x] Recuperar a criação de índices no Wazuh em 29 de dezembro. Após limpar caches e uma versão obsoleta de uma extensão, o espaço disponível passou de 18,5 para 21,7 GiB no fim das verificações. Repor `cluster.blocks.create_index` no valor predefinido (`false`) após sair do limite de 90%. Manter os limites de 85%, 90% e 95%, os alertas e o catálogo de CVEs.
+- [x] Criar um índice temporário, gravar e reler um documento e remover o índice. Confirmar 27 partições primárias ativas e zero por atribuir. A [verificação do indexador](infra/incus/bin/index-health) passa a falhar se a criação ou a escrita estiver bloqueada, mesmo com o estado `green`.
+- [ ] Vigiar a margem antes da gravação do vídeo. O indexador ainda indicava 89% de ocupação, com cerca de 1,8 GiB até ao limite de 90%. Confirmar separadamente a atualização do catálogo de CVEs após os erros de resolução DNS registados pelo gestor.
 
 - [x] Instalar o [Grafana local](monitoring/README.md#grafana-no-ubuntu) com as fontes Prometheus e Infinity e o painel de pedidos configurados por ficheiros.
 - [ ] Avaliar Loki e Alloy para histórico persistente após resolver a limitação de disco. Definir retenção e medir espaço ocupado.
 - [x] Ligar o Prometheus do Incus ao painel. Mostrar a variante ativa por recolha e a latência do cliente (média e p95 estimado em janelas de 1 minuto).
 - [ ] Acrescentar ao painel a média esperada e observada, erros, pedidos por segundo, CPU e memória. Partir das [consultas e verificações existentes](monitoring/README.md).
-- [ ] Definir identificadores para local, máquina, serviço, instância e versão. Documentar a responsabilidade de cada componente e como localizar a origem de um incidente.
+- [x] [Identificar local, máquina, serviço, instância e versão](docs/architecture.md#identificação-de-um-incidente) com os nomes existentes. Documentar as responsabilidades e localizar o serviço associado ao HTTP 429 do Rust no K3s.
 - [x] Medir A antes de introduzir o proxy. Guardar os dados de desempenho no arquivo da cadeira.
 
 ## 2. Falha 1 · Indisponibilidade de uma implementação · 26 e 27 dez.
@@ -89,22 +91,26 @@ Na raiz do repositório, usar `./supply-chain/release check` para repetir os cin
 - [x] Validar 16 casos no `wazuh-logtest` e cinco transições do proxy em isolamento. Confirmar os níveis 8 para perda de uma variante, 10 para ausência de assinatura, 12 para assinatura não autorizada ou média errada e 14 para ausência de destino elegível.
 - [x] Confirmar no índice do Wazuh quatro ativações (`100304`), rotações reais (`100311`) e quatro rejeições esperadas por execução de `release check` (`100301`). Verificar no Grafana quatro linhas `Running` e quatro testes `Passed`.
 - [x] Cruzar os eventos de falha e reposição do Docker com as transições do proxy sob carga. Validar em `wazuh-logtest` 12 comutações (nível 8), seis indisponibilidades (nível 14) e 18 readmissões (nível 5).
-- [ ] Confirmar a entrega de uma sequência de falha e recuperação ao índice do Wazuh em tempo real no K3s. A validação das regras usou os eventos do Compose em isolamento.
+- [x] Confirmar no índice do Wazuh a [falha e recuperação do Go no K3s](evaluation/failover.md#alertas-reais-no-wazuh). O agente `k3s-node1` registou a mudança para Flask (`100313`, nível 8) e a readmissão do Go (`100312`, nível 5) com 12,621 s entre os eventos do proxy. Os 20 pedidos observados devolveram HTTP 200, incluindo uma segunda tentativa no Flask.
 
 ## 4. Grafana · Percurso real do pedido · 29 dez.
 
 - [x] Gerar `X-Request-ID` no proxy, enviá-lo à variante selecionada e devolvê-lo ao cliente. Cruzar o ID da resposta com o destino, a imagem configurada, o estado HTTP e a duração no registo JSON.
 - [x] Propagar o ID do Analytics até ao Storage nas variantes [Go](apps/analytics/go/main.go) e [Rust](apps/analytics/rust/src/main.rs).
 - [x] Expor `mtd_mode`, `mtd_backend_active`, `mtd_backend_healthy` e `mtd_route_changes_total` no [Prometheus](monitoring/README.md). Confirmar a recolha no K3s.
-- [ ] Propagar o ID também no Flask e correlacionar os eventos do cliente, proxy e serviços. Confirmar a instância que respondeu e o digest da imagem em execução por pedido. Associar o resultado da validação.
+- [x] Propagar `X-Request-ID` do [Flask](apps/analytics/flask/analytics.py) até ao Storage. [Teste de ponta a ponta em Docker](evaluation/publication.md#propagação-do-id-no-flask) e primeira publicação no K3s com Flask `4ab3ddfbfcd7`.
+- [x] Identificar a réplica da resposta final pelo nome e UID do pod, recebidos via Downward API. [Comparar os 48 pedidos com os seis pods e respetivos digests](evaluation/publication.md#correlação-por-réplica) no K3s.
+- [x] Mostrar em **Requests** o ID do pedido, a réplica e a confirmação do Storage. Selecionar uma linha no Grafana e conferir o UID e o digest completos com o K3s.
+- [ ] Associar ao ID do pedido o resultado da validação independente feita pelo cliente de monitorização.
 - [ ] Enviar os eventos JSON para Loki através do Alloy. Guardar IDs de pedido e digests nos campos dos eventos. Usar etiquetas com poucos valores, como serviço, implementação e ambiente.
 - [x] Mostrar no [Grafana](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=light) o percurso do último pedido e a imagem da rota ativa. Usar Business Text e SVG com atualização de 2 s. Indicar cache segundo a resposta do Analytics.
 - [x] Selecionar pedidos individuais e consultar a imagem configurada, o estado HTTP, a duração, a média e as últimas rotações. Manter 180 pedidos e 24 mudanças em memória.
 - [x] Comparar 180 pedidos do painel com o JSON do proxy, incluindo transições entre variantes. Conferir os três IDs de imagem com os pods do K3s.
 - [x] Medir o tempo desde a falha até à mudança de rota e à primeira resposta correta sob carga no Compose.
-- [ ] Confirmar a leitura no próprio Storage por correlação de eventos. O campo `source=storage` foi verificado no proxy.
+- [x] Guardar o ID e os pods de origem e destino nos [registos JSON do Storage](infra/incus/README.md#2-ver-um-pedido). Confirmar 48 leituras para 48 pedidos no K3s e verificar em Docker que a cache e o HTTP 429 não reutilizam a confirmação.
 - [x] **Supply chain.** Validar no navegador **Deployed images** com quatro imagens verificadas e **Security tests** com quatro resultados `Passed`. A coluna `Observed` mostra `Rejected` quando a defesa bloqueou a candidata. A hora pertence à última verificação de cada linha.
-- [ ] **Desempenho.** Alinhar as rotações e rejeições com os gráficos da secção 1. Testar a entrega e a resolução dos alertas do Prometheus no Alertmanager.
+- [x] [Confirmar a entrega e a resolução no Alertmanager](evaluation/publication.md#entrega-e-resolução-no-alertmanager) com uma rejeição HTTP 429 real no K3s. O aviso foi recebido após cerca de 32 s e resolvido 30 s depois. O recetor `discard` não envia notificações externas.
+- [ ] **Desempenho.** Alinhar as rotações e rejeições com os gráficos da secção 1.
 
 **Teste do painel.** Escolher um pedido imediatamente antes e outro depois de uma rotação. Confirmar ambos nos logs. O Prometheus recolhe métricas a cada 5 s no Compose e a cada 15 s no Incus. Pode omitir trocas intermédias. O diagrama deve sinalizar dados ausentes ou antigos.
 
@@ -116,6 +122,7 @@ Na raiz do repositório, usar `./supply-chain/release check` para repetir os cin
 | B · Proxy em `static` com Flask, Go ou Rust | Comparar os três destinos fixos e o Flask com e sem proxy |
 | C · `round-robin` e `random` | Comportamento em regime normal e durante uma falha controlada |
 | D · Publicação com Cosign | Tempo de admissão e continuidade na publicação, na rejeição e no rollback |
+| E · Escalabilidade horizontal | Comparar 1, 2 e 3 réplicas por variante durante a rotação do MTD com 5, 20 e 50 clientes |
 
 - [x] Comparar A e B em três execuções por nível, incluindo o ensaio adicional com 20 clientes e intervalos de 1,5 s.
 - [x] Observar a sequência manual Flask → Go → Rust → Flask no K3s durante 75 s. A primeira série teve 58/59 médias corretas e uma ligação recusada. Após configurar a espera de 4 s, a repetição teve 60/60 médias corretas e 236/236 sondas de saúde bem-sucedidas.
@@ -155,7 +162,7 @@ Na raiz do repositório, usar `./supply-chain/release check` para repetir os cin
 - [x] Verificar em isolamento os 36 eventos no `wazuh-logtest`. Confirmar a remoção dos dois ambientes temporários, o proxy habitual em `random`, o Grafana e os oito alvos do Prometheus.
 - [x] Validar com o detetor de corridas do Go a espera pelos cabeçalhos, a leitura interrompida do corpo, duas tentativas sem resposta, HTTP 429, cancelamento do cliente e o limite de `/metrics`.
 
-### Publicação e escalabilidade
+### Publicação e monitorização
 
 - [x] **D · [Publicação assinada e rollback](evaluation/publication.md).** Os webhooks do Sigstore demoraram 12,314 ms e 9,945 ms nas provas de admissão em dry-run. O API server aplicou os Deployments reais em 12,547 ms e 21,117 ms. As operações completas demoraram 13,583 s e 14,626 s. [Medições por operação](evaluation/publication.csv).
 - [x] Cruzar os 54 pedidos do gerador a 1 pedido/s com os registos dos pods. Todos devolveram 25,42 °C, incluindo 13 durante a publicação e 15 durante o rollback. A versão corrigida serviu 24 dos 54 pedidos.
@@ -165,7 +172,22 @@ Na raiz do repositório, usar `./supply-chain/release check` para repetir os cin
 - [x] Corrigir `AnalyticsRateLimitRejections` e `AnalyticsClientImpact` no Compose e no Prometheus do Incus. O proxy mantém um contador de HTTP 429 por variante mesmo quando o MTD muda de destino.
 - [x] [Comparar as regras](evaluation/publication.md#alertas-http-429-durante-as-rotações) em `round-robin`. Em duas entradas no Go sem novas rejeições, os falsos alertas passaram de dois para zero. A única rejeição real em 54 pedidos foi atribuída ao Go após a rotação para Rust.
 - [x] Assinar e ativar `814de34a4454` com os novos contadores e os limites de tempo corrigidos. Verificar no K3s a rotação em `random`, os três contadores e os oito alvos do Prometheus.
-- [ ] Se houver tempo, variar o número de réplicas da mesma implementação para estudar a escalabilidade horizontal. O aumento de clientes com recursos fixos só caracteriza a carga ensaiada.
+
+### Escalabilidade horizontal com o MTD ativo
+
+**Round-robin**
+
+- [x] [Comparar 1, 2 e 3 réplicas por variante](evaluation/scaling.md) no K3s com Flask, Go e Rust em `round-robin`. Manter um proxy e um Storage, variar a carga entre 5, 20 e 50 clientes e confirmar a distribuição de pedidos por pod.
+- [x] Cruzar os 6 750 IDs com os registos do proxy. Todas as médias foram corretas à primeira tentativa. As [nove rotações](evaluation/scaling-rotations.csv) ocorreram entre rondas, com 450/450 respostas corretas nas rondas adjacentes.
+- [x] Comparar latência, débito, CPU e RAM. Com 50 clientes, o p95 passou de 234,88 para 128,46 e 121,44 ms. A RAM média passou de 95,6 para 147,7 e 190,3 MiB. O ensaio atingiu a carga programada de 50 pedidos/s sem determinar a capacidade máxima.
+- [x] Retirar todos os pods e serviços temporários. Verificar no laboratório uma réplica por variante, o proxy em `random`, o limite de 5 pedidos/s nas três variantes, oito alvos no Prometheus e os serviços do Grafana e do Wazuh.
+
+**Random e comparação com round-robin**
+
+- [x] [Repetir as nove combinações em random](evaluation/scaling-random.md) no K3s com as mesmas imagens, o mesmo Storage e a mesma sequência de carga. Confirmar 6 750 médias corretas, oito rotações agendadas e duas mudanças por falha.
+- [x] Cruzar os 15 pedidos que excederam o prazo da primeira tentativa em Rust com as respostas do Go. Todos terminaram corretamente entre 1,21 e 1,23 s. Não houve falha induzida nem timeout no cliente.
+- [x] [Comparar a latência e os destinos](evaluation/scaling-modes.csv). Com 50 clientes e 1, 2 e 3 réplicas por variante, o p95 de `random` foi 215,17 / 133,77 / 133,77 ms. O `round-robin` teve p95 menor em sete das nove combinações. Uma série aleatória de 90 s por configuração não garante a mesma cobertura.
+- [x] Confirmar a remoção dos recursos temporários, o proxy habitual em `random`, os três limites de 5 pedidos/s e os oito alvos do Prometheus.
 
 ## 6. Relatório, vídeo e entrega · 30 e 31 dez.
 
