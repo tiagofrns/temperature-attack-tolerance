@@ -34,7 +34,7 @@ health() {
  echo "RAM disponível $(avail) MiB"
  if [[ $(state k3s-master) == RUNNING ]]; then
   incus exec k3s-master -- k3s kubectl --request-timeout=8s get nodes || true
-  incus exec k3s-master -- k3s kubectl --request-timeout=8s -n ssle get deployments || true
+  incus exec k3s-master -- k3s kubectl --request-timeout=8s -n core get deployments || true
  fi
  if [[ $(state wazuh-container) == RUNNING ]]; then
   incus exec wazuh-container -- /var/ossec/bin/agent_control -l |grep 'Name:' || true
@@ -55,7 +55,7 @@ case "${1:-estado}" in
   start k3s-node1 896
   incus exec k3s-master -- k3s kubectl wait --for=condition=Ready node/k3s-master node/k3s-node1 node/k3s-security --timeout=120s
   incus exec k3s-master -- k3s kubectl -n cosign-system rollout status deploy/policy-controller-webhook --timeout=180s
-  incus exec k3s-master -- k3s kubectl -n ssle rollout status deploy/temperature-client --timeout=180s
+  incus exec k3s-master -- k3s kubectl -n core rollout status deploy/temperature-client --timeout=180s
   ../../supply-chain/release verify
   ;;
  monitor) start prometheus-container 640;;

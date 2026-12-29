@@ -1,3 +1,3 @@
-module ssle.local/analytics-go
+module analytics-go
 
 go 1.22

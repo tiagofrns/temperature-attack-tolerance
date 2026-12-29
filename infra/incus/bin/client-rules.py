@@ -1,4 +1,4 @@
-"""Install the Project 2 client alerts alongside the existing Incus rule files."""
+"""Install the temperature client alerts alongside the existing Incus rule files."""
 from pathlib import Path
 import subprocess
 
@@ -11,15 +11,15 @@ def client_rules(document):
     selected = [rule for group in document["groups"] for rule in group["rules"]
                 if rule.get("alert") in wanted]
     if len(selected) != len(wanted) or {r["alert"] for r in selected} != wanted:
-        raise ValueError("Missing or duplicate Project 2 client rules")
-    return {"groups": [{"name": "project2-client", "rules": selected}]}
+        raise ValueError("Missing or duplicate temperature client rules")
+    return {"groups": [{"name": "temperature-client", "rules": selected}]}
 
 
 def install():
-    source = yaml.safe_load(Path("/root/project2-alerts.yml").read_text())
+    source = yaml.safe_load(Path("/root/client-alerts.yml").read_text())
     rule_text = yaml.safe_dump(client_rules(source), sort_keys=False)
     config = Path("/etc/prometheus/prometheus.yml")
-    rules = config.with_name("project2-client.yml")
+    rules = config.with_name("temperature-client.yml")
     old_config = config.read_text()
     old_rules = rules.read_text() if rules.exists() else None
     data = yaml.safe_load(old_config)

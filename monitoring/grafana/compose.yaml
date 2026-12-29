@@ -1,4 +1,4 @@
-name: ssle-grafana
+name: grafana
 services:
   grafana:
     # Grafana OSS 13.4.1
@@ -18,13 +18,13 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/ssle/route.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/dashboards/route.json
       MTD_DASHBOARD_TOKEN: ${MTD_DASHBOARD_TOKEN:-}
     volumes:
       - state:/var/lib/grafana
       - ./provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ./provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
-      - ./.generated:/etc/ssle:ro
+      - ./.generated:/etc/dashboards:ro
     mem_limit: 480m
     logging:
       options: {max-size: "3m", max-file: "2"}

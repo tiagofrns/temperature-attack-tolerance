@@ -21,11 +21,11 @@ def service(name, ns, target, external=False):
 
 
 def selection():
-    name = kube("-n", "ssle-proxy", "get", "service", "mtd", "--ignore-not-found",
+    name = kube("-n", "proxy", "get", "service", "mtd", "--ignore-not-found",
                 "-o", "jsonpath={.spec.selector.release}")
     if not name:
         return "random"
-    container = json.loads(kube("-n", "ssle-proxy", "get", "deploy", name, "-o", "json"))["spec"]["template"]["spec"]["containers"][0]
+    container = json.loads(kube("-n", "proxy", "get", "deploy", name, "-o", "json"))["spec"]["template"]["spec"]["containers"][0]
     env = {e["name"]: e.get("value") for e in container["env"]}
     return env.get("ANALYTICS_BACKEND") or env["MTD_MODE"]
 
@@ -33,7 +33,7 @@ def selection():
 def deployment(label, mode="random"):
     component = label.split("-")[0]
     name = version(label)
-    env = {"STORAGE_URL":"http://storage.ssle.svc.cluster.local:5002", "GOMAXPROCS":"2"}
+    env = {"STORAGE_URL":"http://storage.core.svc.cluster.local:5002", "GOMAXPROCS":"2"}
     if component == "proxy":
         if mode not in ("random", "round-robin", *NAMES[:-1]):
             raise ValueError("Invalid MTD mode")
@@ -43,10 +43,10 @@ def deployment(label, mode="random"):
         # A proxy revision binds three immutable Services and their signed manifests.
         for variant in NAMES[:-1]:
             prefix = variant.upper()
-            env[prefix+"_URL"] = f"http://{version(variant)}.ssle-analytics.svc.cluster.local:5003"
+            env[prefix+"_URL"] = f"http://{version(variant)}.analytics.svc.cluster.local:5003"
             env[prefix+"_IMAGE"], env[prefix+"_IMAGE_ID"] = ref(variant).split("@")
         name += "-" + hashlib.sha256(json.dumps(env,sort_keys=True).encode()).hexdigest()[:10]
-    labels = {"release":name, "app":"ssle-"+component}
+    labels = {"release":name, "app":component}
     container = dict(name=component, image=ref(label), imagePullPolicy="IfNotPresent",
                      ports=[dict(name="http",containerPort=5003)],
                      env=[dict(name=k,value=v) for k,v in env.items()],
@@ -103,9 +103,9 @@ def read(ns, kind, name, port, path):
 def correct(ns, pod, fixture=False):
     passes = 0
     for _ in range(6):
-        before = read("ssle","services","storage",5002,"stats")
+        before = read("core","services","storage",5002,"stats")
         result = read(ns,"pods",pod,5003,"average")
-        after = read("ssle","services","storage",5002,"stats")
+        after = read("core","services","storage",5002,"stats")
         if before != after or not before["measurements"] or result.get("cached") is not False:
             passes = 0
             time.sleep(1)
@@ -211,12 +211,12 @@ def check_tests():
 
 def switch(name, pod):
     """Keep the original client DNS name and move its NodePort to the protected Service."""
-    ns = "ssle-proxy"
+    ns = "proxy"
     existing = kube("-n", ns, "get", "svc", "mtd", "--ignore-not-found", "-o", "json")
     previous = json.loads(existing)["spec"] if existing else None
     old = previous["selector"]["release"] if previous else None
-    entry = json.loads(kube("-n", "ssle", "get", "svc", "analytics", "-o", "json"))["spec"]
-    dns = "mtd.ssle-proxy.svc.cluster.local"
+    entry = json.loads(kube("-n", "core", "get", "svc", "analytics", "-o", "json"))["spec"]
+    dns = "mtd.proxy.svc.cluster.local"
     migrate = entry["type"] != "ExternalName"
     if migrate:
         if entry["selector"].get("app") not in ("analytics", "mtd-proxy") or entry["ports"][0].get("nodePort") != 30503:
@@ -225,7 +225,7 @@ def switch(name, pod):
         raise RuntimeError("Unexpected analytics alias")
 
     def patch_entry(spec):
-        kube("-n", "ssle", "patch", "svc", "analytics", "--type=merge", "-p", json.dumps({"spec":spec}))
+        kube("-n", "core", "patch", "svc", "analytics", "--type=merge", "-p", json.dumps({"spec":spec}))
 
     if migrate:
         patch_entry({"type":"ExternalName", "externalName":dns, "selector":None,
@@ -242,11 +242,11 @@ def switch(name, pod):
             raise RuntimeError("Endpoint did not converge")
         if migrate:
             # Allow CoreDNS caches to expire before retiring the legacy workloads.
-            kube("-n", "ssle", "exec", "deploy/temperature-client", "--", "python3", "-c", """
+            kube("-n", "core", "exec", "deploy/temperature-client", "--", "python3", "-c", """
 import socket, time, urllib.request
 for _ in range(30):
     try:
-        if socket.gethostbyname("analytics") == socket.gethostbyname("mtd.ssle-proxy.svc.cluster.local"):
+        if socket.gethostbyname("analytics") == socket.gethostbyname("mtd.proxy.svc.cluster.local"):
             with urllib.request.urlopen("http://analytics:5003/healthz", timeout=3) as r:
                 if r.headers.get("X-MTD-Backend") in ("go","rust","flask"):
                     break
@@ -271,8 +271,8 @@ else:
         kube("-n", ns, "scale", "deployment/"+old, "--replicas=0")
     if migrate:
         for workload in ("mtd-proxy", "analytics", "analytics-go", "analytics-rust"):
-            if kube("-n","ssle","get","deploy",workload,"--ignore-not-found","-o","name"):
-                kube("-n","ssle","scale","deployment/"+workload,"--replicas=0")
+            if kube("-n","core","get","deploy",workload,"--ignore-not-found","-o","name"):
+                kube("-n","core","scale","deployment/"+workload,"--replicas=0")
 
 
 def stage(label, mode=None):

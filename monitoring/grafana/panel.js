@@ -1,6 +1,6 @@
 // Business Text runs this after each Infinity refresh. The selected ID and
 // scroll position belong to the tab, not to the Grafana dashboard definition.
-const root = context.element.querySelector('.ssle-route');
+const root = context.element.querySelector('.mtd-route');
 const data = context.dataFrame?.meta?.custom?.data;
 if (!root || !Array.isArray(data?.requests)) {
   if (root) root.textContent = 'No data from the MTD proxy.';
@@ -16,11 +16,11 @@ const esc = s => String(s ?? '—').replace(/[&<>"']/g, c =>
 const clock = t => new Date(t).toLocaleTimeString('en-GB', {hour12:false});
 const precise = t => clock(t) + '.' + String(t % 1000).padStart(3,'0');
 const number = v => typeof v === 'number' ? v.toFixed(2) : '—';
-const image = v => v?.image?.startsWith('10.171.72.91:5050/ssle/')
+const image = v => v?.image?.startsWith('10.171.72.91:5050/')
   ? esc(v.image.split('/').pop()+' · '+v.imageID?.replace('sha256:','').slice(0,12))
   : esc(v?.image?.replace(/^docker\.io\/library\//,'') || '—');
-const read = k => sessionStorage.getItem('ssle.route.'+k);
-const save = (k,v) => sessionStorage.setItem('ssle.route.'+k,v);
+const read = k => sessionStorage.getItem('mtd.route.'+k);
+const save = (k,v) => sessionStorage.setItem('mtd.route.'+k,v);
 const recent = requests[0];
 
 // Trace one completed request. The current deployment remains visible above it.
@@ -44,7 +44,7 @@ function diagram(e, faded) {
   line('M171 110H279',279,110,!!e);
   labels.forEach((key,i) => {
     const y = 38 + i*72, v = variants[key], used = b===key;
-    const detail = !v ? 'Not configured' : !used && !v.healthy ? 'Unavailable' : v.target.replace(/\.ssle-analytics\.svc\.cluster\.local/, '');
+    const detail = !v ? 'Not configured' : !used && !v.healthy ? 'Unavailable' : v.target.replace(/\.analytics\.svc\.cluster\.local/, '');
     node(690,y,226,names[key],detail,used,[v?.target,v?.image,v?.imageID].filter(Boolean).join('\n'));
     line(`M448 110H510V${y}H574`,574,y,used);
     line(`M803 ${y}H863V110H926`,926,110,used && hit);
@@ -82,8 +82,8 @@ async function releaseRows(list) {
         `<tr><th scope="row">${esc(name)}</th>${renderRow(id)}</tr>`).join('')}</tbody></table>`;
   }
   try {
-    const query = encodeURIComponent('ssle_release_timestamp_seconds{job="ssle_release"}');
-    const response = await fetch('/api/datasources/proxy/uid/ssle-prom/api/v1/query?query='+query);
+    const query = encodeURIComponent('image_release_timestamp_seconds{job="image_release"}');
+    const response = await fetch('/api/datasources/proxy/uid/prometheus/api/v1/query?query='+query);
     const {data} = await response.json();
     if (!response.ok || !Array.isArray(data?.result)) throw new Error();
     const latest = new Map();

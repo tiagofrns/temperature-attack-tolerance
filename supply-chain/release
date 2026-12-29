@@ -11,6 +11,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(src))
 from lab import LOCAL, NAMES, ref
 from deploy import check_live, check_tests, stage
+from audit import record
 
 
 def publish(label):
@@ -19,7 +20,8 @@ def publish(label):
     try:
         print("A preparar", label, flush=True)
         sp.run([src/"build", label], stdout=sp.DEVNULL, check=True)
-        if old and old.decode().strip() == ref(label):
+        changed = not old or old.decode().strip() != ref(label)
+        if not changed:
             print("Imagem sem alterações. A verificar a versão existente.")
         else:
             sp.run([sys.executable, "-B", src/"sign", label], check=True)
@@ -32,6 +34,7 @@ def publish(label):
         else:
             path.unlink(missing_ok=True)
         raise
+    return changed
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -48,11 +51,14 @@ with (LOCAL/"release.lock").open("a") as lock:
     except BlockingIOError:
         sys.exit("Já existe uma publicação em curso.")
     try:
+        changed = False
         if args.component == "mode":
             stage("proxy", "flask" if args.selection == "static" else args.selection)
         elif args.component in NAMES:
-            publish(args.component)
+            changed = publish(args.component)
         check_live()
+        if changed:
+            record(args.component, "Approved", "Signature and mean", kind="publication", result="Passed")
         if args.component == "check":
             check_tests()
     except sp.CalledProcessError as err:

@@ -28,12 +28,12 @@ def check_incus():
     if expected - up:
         return f"Incus targets missing or down: {sorted(expected - up)}"
     groups = get("9090/api/v1/rules", INCUS)["data"]["groups"]
-    rules = {r["name"] for g in groups if g["name"] == "project2-client"
+    rules = {r["name"] for g in groups if g["name"] == "temperature-client"
              for r in g["rules"] if r["health"] == "ok"}
     required = {"AnalyticsWrongAverage", "ClientStalled", "ClientRequestFailed",
                 "ClientValidationUnavailable"}
     if required - rules:
-        return f"Project 2 rules missing or unhealthy: {sorted(required - rules)}"
+        return f"Client rules missing or unhealthy: {sorted(required - rules)}"
     for expr, count in {
         'service_up{job="health"} == 1': 4,
         'resource_collection_up{job="resources"} == 1': 1,
@@ -46,7 +46,7 @@ def check_incus():
     matches = query('client_observed_temperature_celsius{job="client"} == '
                     'client_expected_temperature_celsius{job="client"}', INCUS)
     if len(matches) != 1:
-        return "Waiting for a verified average from the Project 2 client"
+        return "Waiting for a verified average from the temperature client"
     average = matches[0]["value"][1]
     if query('ALERTS{alertstate="firing"}', INCUS):
         return "Active alerts. Check http://10.171.72.21:9090/alerts"
@@ -90,7 +90,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reference", action="store_true", help="Expect the fixed 24 °C dataset")
-    mode.add_argument("--incus", action="store_true", help="Verify Project 2 on Incus and K3s")
+    mode.add_argument("--incus", action="store_true", help="Verify monitoring on Incus and K3s")
     parser.add_argument("--wait", type=int, default=45, help="Maximum wait in seconds")
     args = parser.parse_args()
     deadline = time.monotonic() + args.wait

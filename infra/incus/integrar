@@ -4,13 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$PWD/bin:$PATH"
 root=$(cd ../.. && pwd)
-kubectl() { incus exec k3s-master -- k3s kubectl -n ssle "$@"; }
+kubectl() { incus exec k3s-master -- k3s kubectl -n core "$@"; }
 kubectl wait --for=condition=Ready node/k3s-master node/k3s-node1 node/k3s-security --timeout=45s
 incus exec prometheus-container -- systemctl is-active --quiet prometheus
 
 local_image=temperature-attack-tolerance-baseline:local
 matches_source() {
- bin/project2-checksums |
+ bin/client-checksums |
    docker run --rm --read-only --network none -i --entrypoint sha256sum "$1" --check -
 }
 if ! docker image inspect "$local_image" >/dev/null 2>&1 || ! matches_source "$local_image"; then
@@ -18,7 +18,7 @@ if ! docker image inspect "$local_image" >/dev/null 2>&1 || ! matches_source "$l
 fi
 id=$(docker image inspect --format '{{.Id}}' "$local_image")
 matches_source "$id"
-tag="ssle-proj2:${id:7:16}"
+tag="temperature-client:${id:7:16}"
 image="docker.io/library/$tag"
 bin/import-image "$id" "$tag"
 
@@ -43,6 +43,6 @@ for name in temperature-client; do
 done
 trap - ERR
 echo "O cliente usa $image"
-incus file push "$root/monitoring/config/alerts.yml" prometheus-container/root/project2-alerts.yml
-incus exec prometheus-container -- python3 - <bin/project2-rules.py
+incus file push "$root/monitoring/config/alerts.yml" prometheus-container/root/client-alerts.yml
+incus exec prometheus-container -- python3 - <bin/client-rules.py
 ../../supply-chain/release verify

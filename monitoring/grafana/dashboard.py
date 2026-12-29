@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
-prometheus = {"type": "prometheus", "uid": "ssle-prom"}
+prometheus = {"type": "prometheus", "uid": "prometheus"}
 
 
 def series(ref, expression, legend):
@@ -13,10 +13,10 @@ def series(ref, expression, legend):
     }
 
 
-datasource = {"type": "yesoreyeram-infinity-datasource", "uid": "ssle-route"}
+datasource = {"type": "yesoreyeram-infinity-datasource", "uid": "mtd-route"}
 dashboard = {
-    "uid": "ssle-mtd", "title": "SSLE MTD Request Flow", "schemaVersion": 41,
-    "editable": False, "tags": ["SSLE", "K3s", "MTD"], "timezone": "browser",
+    "uid": "mtd", "title": "MTD Request Flow", "schemaVersion": 41,
+    "editable": False, "tags": ["K3s", "MTD"], "timezone": "browser",
     "time": {"from": "now-5m", "to": "now"}, "refresh": "2s",
     "timepicker": {"hidden": True, "refresh_intervals": ["2s", "5s", "10s"]},
     "panels": [{
@@ -31,7 +31,7 @@ dashboard = {
             "columns": [{"selector": "active", "text": "active", "type": "string"}],
         }],
         "options": {
-            "renderMode": "everyRow", "content": '<div class="ssle-route" lang="en-GB"></div>',
+            "renderMode": "everyRow", "content": '<div class="mtd-route" lang="en-GB"></div>',
             "defaultContent": "No telemetry from the MTD proxy. Check the connection to K3s.",
             "afterRender": (here / "panel.js").read_text(),
             "styles": (here / "panel.css").read_text(),

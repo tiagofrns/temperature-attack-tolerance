@@ -2,8 +2,8 @@
 # Runs inside the dedicated registry instance.
 set -euo pipefail
 umask 077
-install -d -m 700 /etc/ssle
-cd /etc/ssle
+install -d -m 700 /etc/supply-chain
+cd /etc/supply-chain
 if [[ ! -s registry.crt ]]; then
  openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj '/CN=oci-registry' \
    -addext 'subjectAltName=IP:10.171.72.91,DNS:oci-registry' -keyout registry.key -out registry.crt 2>/dev/null
@@ -30,15 +30,15 @@ http:
   addr: 127.0.0.1:5000
   relativeurls: true
 YAML
-cat >/etc/nginx/sites-available/ssle <<'NGINX'
+cat >/etc/nginx/sites-available/registry <<'NGINX'
 server {
  listen 10.171.72.91:5050 ssl;
- ssl_certificate /etc/ssle/registry.crt;
- ssl_certificate_key /etc/ssle/registry.key;
+ ssl_certificate /etc/supply-chain/registry.crt;
+ ssl_certificate_key /etc/supply-chain/registry.key;
  ssl_protocols TLSv1.2 TLSv1.3;
  client_max_body_size 512m;
  location /v2/ {
-  auth_basic "ssle";
+  auth_basic "registry";
   auth_basic_user_file /etc/nginx/registry-users;
   limit_except GET HEAD {
    auth_basic_user_file /etc/nginx/registry-writers;
@@ -53,7 +53,7 @@ server {
  location / {return 404;}
 }
 NGINX
-chmod 644 /etc/docker/registry/config.yml /etc/nginx/sites-available/ssle
-ln -sfn /etc/nginx/sites-available/ssle /etc/nginx/sites-enabled/default
+chmod 644 /etc/docker/registry/config.yml /etc/nginx/sites-available/registry
+ln -sfn /etc/nginx/sites-available/registry /etc/nginx/sites-enabled/default
 nginx -t
 systemctl restart docker-registry nginx

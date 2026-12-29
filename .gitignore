@@ -1,5 +1,5 @@
 # Course handout
-/docs/Project2.pdf
+/docs/*.pdf
 
 # Local Python and SQLite state
 __pycache__/

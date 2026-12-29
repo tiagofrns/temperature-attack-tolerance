@@ -2,7 +2,7 @@
 # Keep the deployment and the local, read-only Grafana datasource in sync.
 set -euo pipefail
 cd "$(dirname "$0")"
-kubectl() { ../../infra/incus/bin/incus exec k3s-master -- k3s kubectl -n ssle-proxy "$@"; }
+kubectl() { ../../infra/incus/bin/incus exec k3s-master -- k3s kubectl -n proxy "$@"; }
 [[ $(kubectl get service mtd -o jsonpath='{.spec.ports[0].nodePort}') == 30503 ]] || {
  echo 'Ativa primeiro o proxy assinado com ./infra/incus/proxy random' >&2
  exit 1
@@ -29,5 +29,5 @@ docker compose run --rm --no-deps --entrypoint sh grafana -ec '
  install_plugin marcusolsson-dynamictext-panel 6.3.1'
 export MTD_DASHBOARD_TOKEN
 docker compose up -d --wait --wait-timeout 150
-curl -fsS --noproxy '*' http://127.0.0.1:3000/api/dashboards/uid/ssle-mtd |
+curl -fsS --noproxy '*' http://127.0.0.1:3000/api/dashboards/uid/mtd |
  python3 -c 'import json,sys; print("http://127.0.0.1:3000"+json.load(sys.stdin)["meta"]["url"]+"?kiosk&theme=light")'

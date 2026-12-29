@@ -4,7 +4,7 @@ O cliente pede `GET /average`. O proxy envia o pedido a **uma** das três implem
 
 ```mermaid
 flowchart LR
-    Client["Cliente"] -->|"analytics:5003"| Entry["ssle-proxy/mtd<br/>NodePort 30503"]
+    Client["Cliente"] -->|"analytics:5003"| Entry["proxy/mtd<br/>NodePort 30503"]
     Entry --> Proxy["Proxy Go"]
     Proxy --> Flask["Flask · Python"]
     Proxy --> Go["Go"]
@@ -39,7 +39,7 @@ O diagrama representa o K3s em Incus em modo normal. Durante a proteção, cada 
 O [seletor](../apps/proxy/rotation.go) guarda uma rota ativa por processo. Em `static` existe apenas a variante escolhida. Em `round-robin`, a ordem é Flask → Go → Rust, com 30 segundos por variante. Em `random`, o proxy sorteia a primeira variante e, a cada intervalo de 20 a 40 segundos, escolhe outra entre as saudáveis. Se restar apenas uma, mantém-na até à próxima decisão. Uma troca afeta os pedidos novos. Cada pedido em curso conserva o destino inicial enquanto este responder.
 
 1. As [sondas](../apps/proxy/health.go) consultam `/healthz` em paralelo a cada 2 s. Cada verificação tem um orçamento total de 1,5 s.
-2. Antes de admitir uma variante, o proxy exige duas verificações consecutivas com sucesso. Nos ambientes do projeto, consulta também `/average` e compara a média com duas leituras de `/stats` do Storage, antes e depois do pedido. Repete a validação funcional aproximadamente a cada 10 a 12 s. Estas consultas contam para o limite de cada variante.
+2. Antes de admitir uma variante, o proxy exige duas verificações consecutivas com sucesso. Nos ambientes de execução, consulta também `/average` e compara a média com duas leituras de `/stats` do Storage, antes e depois do pedido. Repete a validação funcional aproximadamente a cada 10 a 12 s. Estas consultas contam para o limite de cada variante.
 3. Uma média errada com dados estáveis, uma resposta inválida, um erro de transporte ou uma falha de saúde retiram a variante. Um HTTP 429 ou uma alteração dos dados entre leituras tornam a validação inconclusiva. Uma média em cache dentro do prazo pode diferir da média atual. Nesse caso, não serve como prova para readmitir uma variante.
 4. Num modo automático, se o destino ativo falhar, o proxy seleciona uma alternativa saudável sem esperar pelo temporizador. Se a leitura falhar antes do envio da resposta, pode tentar mais uma vez noutra variante, com o mesmo ID e dentro do limite global de 5 s. Um HTTP 429 é devolvido ao cliente sem nova tentativa.
 5. Sem destino elegível, o proxy responde 503 a novas consultas e continua as sondas. No K3s, a perda de prontidão pode também retirar o pod dos destinos do serviço. Uma variante recuperada volta a ser elegível após dois sucessos consecutivos.
@@ -63,8 +63,8 @@ O proxy gera `X-Request-ID` e devolve `X-MTD-Backend` com o nome do destino. Go 
 
 ## Atualizações verificadas
 
-A [cadeia de fornecimento](../supply-chain/README.md) protege o único proxy em serviço. O nome interno `analytics` no namespace `ssle` é um alias DNS para `mtd.ssle-proxy.svc.cluster.local`. A porta externa `30503` pertence ao mesmo Service. O Grafana consulta `/mtd` e o Prometheus recolhe `/metrics` nessa porta. A API do K3s consulta o Policy Controller no nó `k3s-security` durante a admissão. A chave de Analytics autoriza as três implementações e a de infraestrutura autoriza o proxy. O namespace original `ssle` fica fora destas políticas.
+A [cadeia de fornecimento](../supply-chain/README.md) protege o único proxy em serviço. O nome interno `analytics` no namespace `core` é um alias DNS para `mtd.proxy.svc.cluster.local`. A porta externa `30503` pertence ao mesmo Service. O Grafana consulta `/mtd` e o Prometheus recolhe `/metrics` nessa porta. A API do K3s consulta o Policy Controller no nó `k3s-security` durante a admissão. A chave de Analytics autoriza as três implementações e a de infraestrutura autoriza o proxy. O namespace original `core` fica fora destas políticas.
 
-Após a admissão, o processo de publicação compara duas respostas sem cache com leituras estáveis do Storage. Cada versão de Analytics validada recebe um serviço interno. Cada configuração do proxy aponta para as versões aprovadas. Durante uma atualização, a candidata arranca em paralelo com o proxy em serviço. Só depois de validar o proxy é que a publicação muda o seletor de `ssle-proxy/mtd`. Os pedidos HTTP normais não passam pelo Cosign.
+Após a admissão, o processo de publicação compara duas respostas sem cache com leituras estáveis do Storage. Cada versão de Analytics validada recebe um serviço interno. Cada configuração do proxy aponta para as versões aprovadas. Durante uma atualização, a candidata arranca em paralelo com o proxy em serviço. Só depois de validar o proxy é que a publicação muda o seletor de `proxy/mtd`. Os pedidos HTTP normais não passam pelo Cosign.
 
 [Operar o laboratório](../infra/incus/README.md) · [Trabalho por fazer](../TODO.md)

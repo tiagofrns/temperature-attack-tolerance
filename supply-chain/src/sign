@@ -20,7 +20,7 @@ print("Aprovar esta versão de " + label + "? [s/N] ", end="", flush=True)
 if sys.stdin.readline().strip().lower() not in ("y", "yes", "s", "sim"):
     sys.exit("Versão não aprovada")
 host = "signing-server"
-if run(INCUS,"config","get",host,"user.ssle") != "supply-chain":
+if run(INCUS,"config","get",host,"user.purpose") != "supply-chain":
     sys.exit("Unmanaged instance")
 if run(INCUS,"list","^signing-server$","-f","csv","-c","s") != "STOPPED":
     sys.exit("Signing instance is already in use")
@@ -34,17 +34,17 @@ try:
         sys.exit("Signing network unavailable")
     if role == "test":
         node(host, "sh", "-ec", """
-          umask 077; cd /etc/ssle
+          umask 077; cd /etc/supply-chain
           if ! test -s test.key; then
             openssl rand -hex 32 >test.pass
             COSIGN_PASSWORD=$(cat test.pass) cosign generate-key-pair --output-key-prefix test
           fi""")
-    elif node(host,"cat","/etc/ssle/"+role+".pub") != (LOCAL/(role+".pub")).read_text().strip():
+    elif node(host,"cat","/etc/supply-chain/"+role+".pub") != (LOCAL/(role+".pub")).read_text().strip():
         sys.exit("Public key changed, refusing to sign")
     # Local public-key trust, no external transparency service or keyless TUF.
     # Policy Controller 0.13 expects legacy OCI signature objects by default.
     print(node(host,"sh","-ec", """
-      cd /etc/ssle
+      cd /etc/supply-chain
       COSIGN_PASSWORD=$(cat "$1.pass") cosign sign --key "$1.key" --registry-cacert registry.crt \
         --use-signing-config=false --new-bundle-format=false --tlog-upload=false \
         --registry-referrers-mode=legacy --yes "$2"

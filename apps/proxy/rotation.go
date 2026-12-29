@@ -40,6 +40,7 @@ func (r *route) matches(header http.Header) bool {
 type state struct {
 	route          *route
 	healthy        bool
+	wasDown        bool
 	passes         int
 	version        uint64
 	lastValidation time.Time
@@ -190,6 +191,20 @@ func (p *pool) selectLocked(reason string) {
 		p.changes.add(change{time.Now().UnixMilli(), from, to, reason}, 24)
 	}
 	p.log.Info("route_change", "selection", p.mode, "from", from, "to", to, "reason", reason)
+	// Emit one security event per transition. Initial readiness is not a recovery.
+	switch {
+	case to == "none":
+		p.audit("unavailable", from, to)
+	case reason == "timer":
+		p.audit("rotation", from, to)
+	case reason == "failover":
+		p.audit("failover", from, to)
+	}
+}
+
+func (p *pool) audit(action, from, to string) {
+	p.log.Info("routing", "integration", "mtd_routing", "action", action,
+		"selection", p.mode, "source_backend", from, "target_backend", to)
 }
 
 func (p *pool) downLocked(i int, reason string) {
@@ -199,6 +214,10 @@ func (p *pool) downLocked(i int, reason string) {
 		return
 	}
 	s.healthy = false
+	s.wasDown = true
+	if i != p.active {
+		p.audit("degraded", s.route.backend, "none")
+	}
 	s.version++
 	p.log.Warn("backend_down", "backend", s.route.backend, "reason", reason)
 }

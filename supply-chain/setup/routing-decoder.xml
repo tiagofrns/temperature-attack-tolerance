@@ -1,0 +1,4 @@
+<decoder name="mtd-routing">
+  <prematch type="pcre2">^(?:\S+ stdout )?F (?=\{.*"integration":"mtd_routing")</prematch>
+  <plugin_decoder offset="after_prematch">JSON_Decoder</plugin_decoder>
+</decoder>

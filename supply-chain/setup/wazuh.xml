@@ -1,8 +1,90 @@
-<group name="ssle_supply_chain,">
-  <rule id="100291" level="8">
+<group name="monitoring,">
+  <!-- Synthetic releases have a dedicated group, even if a test fails. -->
+  <rule id="100300" level="0">
     <decoded_as>json</decoded_as>
-    <field name="integration">^ssle_release$</field>
-    <field name="decision">^Rejected$</field>
-    <description>SSLE rejected $(component) update. Reason $(reason). Manifest $(digest).</description>
+    <field name="integration" type="pcre2">^image_release$</field>
+    <field name="kind" type="pcre2">^test$</field>
+    <description>Security test.</description>
+  </rule>
+  <rule id="100301" level="3">
+    <if_sid>100300</if_sid>
+    <field name="result" type="pcre2">^Passed$</field>
+    <description>Test passed: $(component) rejected as expected. $(reason).</description>
+    <group>security_tests,</group>
+  </rule>
+  <rule id="100302" level="5">
+    <if_sid>100300</if_sid>
+    <field name="result" type="pcre2">^Failed$</field>
+    <description>Test failed: $(component). $(decision), $(reason).</description>
+    <group>security_tests,</group>
+  </rule>
+  <rule id="100303" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="integration" type="pcre2">^image_release$</field>
+    <field name="kind" type="pcre2">^(candidate|deployment|publication)$</field>
+    <description>Release decision.</description>
+  </rule>
+  <rule id="100304" level="3">
+    <if_sid>100303</if_sid>
+    <field name="kind" type="pcre2">^publication$</field>
+    <field name="decision" type="pcre2">^Approved$</field>
+    <description>Signed release approved and activated: $(component) $(digest).</description>
+    <group>operations,</group>
+  </rule>
+  <rule id="100305" level="10">
+    <if_sid>100303</if_sid>
+    <field name="decision" type="pcre2">^Rejected$</field>
+    <field name="reason" type="pcre2">^Missing signature$</field>
+    <description>Unsigned image rejected: $(component) $(digest).</description>
+    <group>incidents,supply_chain,</group>
+  </rule>
+  <rule id="100306" level="12">
+    <if_sid>100303</if_sid>
+    <field name="decision" type="pcre2">^Rejected$</field>
+    <field name="reason" type="pcre2">^(Untrusted signer|Wrong authority)$</field>
+    <description>Unauthorized signature: $(component) $(digest). $(reason).</description>
+    <group>incidents,supply_chain,</group>
+  </rule>
+  <rule id="100307" level="12">
+    <if_sid>100303</if_sid>
+    <field name="decision" type="pcre2">^(Rejected|Failed)$</field>
+    <field name="reason" type="pcre2">^Wrong mean$</field>
+    <description>Signed image returned an incorrect temperature: $(component) $(digest).</description>
+    <group>incidents,supply_chain,</group>
+  </rule>
+  <rule id="100310" level="0">
+    <decoded_as>mtd-routing</decoded_as>
+    <field name="integration" type="pcre2">^mtd_routing$</field>
+    <description>Routing event.</description>
+  </rule>
+  <rule id="100311" level="3">
+    <if_sid>100310</if_sid>
+    <action type="pcre2">^rotation$</action>
+    <description>Scheduled MTD rotation from $(source_backend) to $(target_backend).</description>
+    <group>operations,mtd,</group>
+  </rule>
+  <rule id="100312" level="5">
+    <if_sid>100310</if_sid>
+    <action type="pcre2">^recovery$</action>
+    <description>Analytics backend $(target_backend) passed recovery checks.</description>
+    <group>operations,mtd,</group>
+  </rule>
+  <rule id="100313" level="8">
+    <if_sid>100310</if_sid>
+    <action type="pcre2">^failover$</action>
+    <description>MTD failover from unavailable $(source_backend) to $(target_backend).</description>
+    <group>incidents,mtd,</group>
+  </rule>
+  <rule id="100314" level="14">
+    <if_sid>100310</if_sid>
+    <action type="pcre2">^unavailable$</action>
+    <description>No eligible Analytics backend left in $(selection) mode. Lost $(source_backend).</description>
+    <group>incidents,mtd,</group>
+  </rule>
+  <rule id="100315" level="8">
+    <if_sid>100310</if_sid>
+    <action type="pcre2">^degraded$</action>
+    <description>Inactive Analytics backend $(source_backend) became unavailable.</description>
+    <group>incidents,mtd,</group>
   </rule>
 </group>

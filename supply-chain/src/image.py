@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory() as work:
     layers.append(put("layer.v1.tar+gzip", gzip.compress(raw.getvalue(), mtime=0)))
     config = dict(os="linux", architecture="amd64",
                   config=dict(User="10001:10001", Entrypoint=cmd, Env=env,
-                              Labels={"ssle.component": component, "ssle.case": case}),
+                              Labels={"component": component, "case": case}),
                   rootfs=dict(type="layers", diff_ids=diff_ids))
     manifest = dict(schemaVersion=2, mediaType="application/vnd.oci.image.manifest.v1+json",
                     config=put("config.v1+json", encode(config)), layers=layers)
@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory() as work:
     ref["annotations"] = {"org.opencontainers.image.ref.name": "candidate"}
     (layout / "index.json").write_bytes(encode(dict(schemaVersion=2, manifests=[ref])))
     tag = case + "-" + ref["digest"][7:23]
-    subprocess.run(["skopeo", "copy", "--preserve-digests", "--dest-cert-dir", "/etc/ssle",
+    subprocess.run(["skopeo", "copy", "--preserve-digests", "--dest-cert-dir", "/etc/supply-chain",
                     "--dest-authfile", "/root/.docker/config.json", "--digestfile", work+"/digest",
                     "oci:"+str(layout)+":candidate", "docker://"+repo+":"+tag], check=True)
     if Path(work+"/digest").read_text().strip() != ref["digest"]:

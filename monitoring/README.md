@@ -2,13 +2,13 @@
 
 ## Grafana no Ubuntu
 
-O [painel do proxy](http://127.0.0.1:3000/d/ssle-mtd/ssle-mtd-request-flow?kiosk&theme=light) usa o K3s do projeto Incus `ssle-p1`. É independente do Compose de testes. Com os nós e o proxy ativos, executa na raiz de `proj2`:
+O [painel do proxy](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=light) usa o K3s do Incus. É independente do Compose de testes. Com os nós e o proxy ativos, executa na raiz do repositório:
 
 ```sh
 ./monitoring/grafana/start
 ```
 
-O arranque lê a credencial de `ssle-proxy/mtd-dashboard` criada na instalação e verifica o acesso ao proxy assinado na porta `30503`. Requer as ferramentas de [instalação do proxy](../infra/incus/README.md), Python 3, OpenSSL e Docker Compose. O Grafana corre no Ubuntu e só publica a porta em `127.0.0.1:3000`. Qualquer utilizador local pode consultar o painel e as fontes de dados como Viewer. A palavra-passe de administração fica em `monitoring/grafana/.env`, excluído do Git. O acesso entre Grafana e K3s usa HTTP na rede privada do laboratório. Não exponhas estas portas na Internet.
+O arranque lê a credencial de `proxy/mtd-dashboard` criada na instalação e verifica o acesso ao proxy assinado na porta `30503`. Requer as ferramentas de [instalação do proxy](../infra/incus/README.md), Python 3, OpenSSL e Docker Compose. O Grafana corre no Ubuntu e só publica a porta em `127.0.0.1:3000`. Qualquer utilizador local pode consultar o painel e as fontes de dados como Viewer. A palavra-passe de administração fica em `monitoring/grafana/.env`, excluído do Git. O acesso entre Grafana e K3s usa HTTP na rede privada do laboratório. Não exponhas estas portas na Internet.
 
 - A cada 2 s, o Infinity consulta `GET /mtd` com um token. O Business Text desenha o último pedido concluído. A consulta não gera pedidos a `/average`. Os dois gráficos abaixo da tabela consultam o Prometheus do Incus, com recolha a cada 15 s e uma janela de visualização de cinco minutos.
 - **Active backend** usa `mtd_backend_active` quando o alvo `analytics` está acessível. Cada segmento azul mostra a variante observada na recolha. O instante exato de uma troca está em **Rotations**. O gráfico pode omitir mudanças entre recolhas.
@@ -33,6 +33,26 @@ In Incus the scrape interval is 15 seconds. The command `./infra/incus/integrar`
 `ClientValidationUnavailable` from [alerts.yml](config/alerts.yml). These are visible
 in [Prometheus](http://10.171.72.21:9090/alerts). The existing Wazuh bridge
 handles only `AnalyticsClientImpact` and `DNSPolicyRejections`.
+
+## Alertas no Wazuh
+
+No [Wazuh](https://10.171.72.186/), escolhe o intervalo da execução e procura por `rule.groups:incidents` para investigar falhas. Usa `rule.groups:security_tests` para consultar os ensaios e `rule.groups:operations` para acompanhar a atividade normal. Acrescenta `AND rule.groups:monitoring` para limitar os resultados a estas regras.
+
+| Grupo | Evento | Nível | Regra |
+| --- | --- | ---: | --- |
+| `security_tests` | Rejeição esperada | 3 | 100301 |
+| `security_tests` | Resultado inesperado ou verificação incompleta | 5 | 100302 |
+| `operations` | Nova imagem aprovada e ativada | 3 | 100304 |
+| `operations` | Rotação programada | 3 | 100311 |
+| `operations` | Recuperação confirmada pelas sondas | 5 | 100312 |
+| `incidents` | Comutação por falha ou perda de alternativa | 8 | 100313, 100315 |
+| `incidents` | Imagem sem assinatura | 10 | 100305 |
+| `incidents` | Assinatura não autorizada ou média incorreta | 12 | 100306, 100307 |
+| `incidents` | Sem destino elegível | 14 | 100314 |
+
+O agente do nó de trabalho recolhe os eventos `mtd_routing` do proxy. O comando de publicação escreve as decisões `image_release` no registo do agente de monitorização. Estes dois caminhos são independentes do Alertmanager. As [regras do Wazuh](../supply-chain/setup/wazuh.xml) usam o campo `kind` para separar os testes, mesmo quando falham. Repetir `./supply-chain/release verify` com sucesso não volta a anunciar a aprovação de uma versão.
+
+Para confirmar a separação, executa `./supply-chain/release check`. São esperados quatro eventos da regra `100301`. O caso de 95 °C fica isolado do tráfego de clientes. Se faltar um evento no painel, compara o ficheiro `/var/ossec/logs/alerts/alerts.json` do gestor com o estado do indexador.
 
 ## Docker Compose measurements
 
@@ -105,7 +125,7 @@ quantiles are estimates. Allow enough observations before interpreting them.
 The original five requests per second per IP per Analytics process remain
 enabled by default. All three implementations use the proxy peer address as their limiter key, so clients sharing a proxy share a budget. Change the budget or disable it explicitly for a controlled
 capacity experiment. Record the setting in each run. These alternatives apply
-to the live project and recreate only the affected services.
+to the running Compose stack and recreate only the affected services.
 
 ```sh
 ANALYTICS_RATE_LIMIT_PER_SECOND=20 docker compose up -d analytics-flask
@@ -117,4 +137,4 @@ docker compose up -d analytics-flask proxy client
 The final command restores defaults if the shell and `.env` contain no overrides.
 The original `AnalyticsClientImpact` rule requires repeated HTTP 429 responses
 and mean client latency above 100 ms. A separate rule reports rate limiting
-alone. Both route to the local webhook, without activating the Project 1 cache.
+alone. Both route to the local webhook, without activating the protective cache.

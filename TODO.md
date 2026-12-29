@@ -1,10 +1,10 @@
-# SSLE | Projeto 2 · Tolerância a ataques na monitorização de temperaturas
+# Plano de trabalho
 
-**Entrega normal até 31 de dezembro de 2026** · Relatório 50% · Demonstração e repositórios 50% · Integração com o projeto 1 até +3 valores.
+**Entrega normal até 31 de dezembro de 2026** · Relatório 50% · Demonstração e repositórios 50% · Integração com a plataforma de monitorização original até +3 valores.
 
 **Objetivo da demonstração.** Um cliente consulta `GET /average` enquanto o sistema muda de implementação. Uma versão falha, outra é rejeitada por falta de uma assinatura válida e o cliente continua a receber a média correta. No Grafana vê-se que imagem respondeu a cada pedido e porquê.
 
-O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, validação prática, avaliação da eficácia e da escalabilidade, relatório e vídeo. As tecnologias, as datas intermédias e o plano de ensaios abaixo são escolhas do grupo.
+O enunciado local `docs/requirements.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, validação prática, avaliação da eficácia e da escalabilidade, relatório e vídeo. As tecnologias, as datas intermédias e o plano de ensaios abaixo são escolhas do grupo.
 
 ## Estado em 29 de dezembro
 
@@ -21,18 +21,18 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 
 ## 0. Ponto de partida · 25 e 26 dez.
 
-- [x] Recuperar Sensor, Ingestion, Storage/SQLite e Analytics/Flask do [projeto 1](https://github.com/tiagofrns/containerized-threat-monitoring) em [Docker Compose](compose.yaml), sem depender da VM Debian.
+- [x] Recuperar Sensor, Ingestion, Storage/SQLite e Analytics/Flask do [Containerized Threat Monitoring](https://github.com/tiagofrns/containerized-threat-monitoring) em [Docker Compose](compose.yaml), sem depender da VM Debian.
 - [x] Recuperar Prometheus, Alertmanager, cliente, sondas de disponibilidade e métricas de CPU e memória por contentor.
-- [x] Integrar o [laboratório Incus](infra/incus/README.md) no projeto 2. Manter o volume SQLite, o cluster K3s, o Prometheus, o Alertmanager e o Wazuh com cinco agentes.
-- [x] Executar o Analytics e o cliente do projeto 2 no cluster recuperado. Confirmar com `./infra/incus/verificar` a média de **25,42 °C** das três medições recuperadas, os oito alvos e as quatro regras adicionais do cliente.
+- [x] Integrar o [laboratório Incus](infra/incus/README.md) na plataforma. Manter o volume SQLite, o cluster K3s, o Prometheus, o Alertmanager e o Wazuh com cinco agentes.
+- [x] Executar o Analytics e o cliente da plataforma no cluster recuperado. Confirmar com `./infra/incus/verificar` a média de **25,42 °C** das três medições recuperadas, os oito alvos e as quatro regras adicionais do cliente.
 - [x] Tornar o limite de pedidos configurável e distinguir médias erradas, erros HTTP e verificações inconclusivas.
 - [x] Agrupar o código em [aplicações](apps/), [infraestrutura](infra/), [monitorização](monitoring/) e [documentação](docs/). Retirar do repositório os testes, as demonstrações antigas e os ficheiros de recuperação.
 - [x] Documentar e validar a execução sem `./lab`. No Compose, arrancar com `docker compose up -d --wait proxy sensor` e acompanhar os pedidos com `docker compose logs -f proxy`.
-- [ ] Confirmar a hora e o canal de entrega e apurar o saldo das 168 horas partilhadas entre os dois projetos.
+- [ ] Confirmar a hora e o canal de entrega e apurar o saldo das 168 horas partilhadas entre os dois trabalhos.
 
 ## 1. Medir a aplicação atual · 26 dez.
 
-- [ ] Rever a ocupação do disco antes de acrescentar Loki. Em 26 de dezembro, o indexador do Wazuh mostrava 90% de ocupação e `cluster.blocks.create_index=true`. Confirmar que volta a ser possível criar índices após recuperar espaço.
+- [ ] Rever a ocupação do disco antes de acrescentar Loki. Em 29 de dezembro, o indexador do Wazuh estava em estado `green`, com 89% de ocupação e `cluster.blocks.create_index=true`. Aceitou eventos no índice atual, mas pode falhar na mudança de índice. Confirmar que volta a ser possível criar índices após recuperar espaço.
 
 - [x] Instalar o [Grafana local](monitoring/README.md#grafana-no-ubuntu) com as fontes Prometheus e Infinity e o painel de pedidos configurados por ficheiros.
 - [ ] Avaliar Loki e Alloy para histórico persistente após resolver a limitação de disco. Definir retenção e medir espaço ocupado.
@@ -63,20 +63,28 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 
 ## 3. Falha 2 · Atualização não autorizada · 27 a 29 dez.
 
-Na raiz de `proj2`, usar `./supply-chain/release check` para repetir os cinco cenários. Para atualizar uma variante, basta `./supply-chain/release go`. [Guia de utilização](supply-chain/README.md).
+Na raiz do repositório, usar `./supply-chain/release check` para repetir os cinco cenários. Para atualizar uma variante, basta `./supply-chain/release go`. [Guia de utilização](supply-chain/README.md).
 
 - [x] **Preparação.** Ligar o laboratório existente e separar a construção, o registry privado, a assinatura e o controlador Sigstore. Os servidores de construção e assinatura ficam desligados entre operações.
-- [x] **Admissão.** Limitar a política a `ssle-analytics` e `ssle-proxy`, cada um com a sua chave pública e os seus repositórios. Verificar a assinatura antes da instalação e a média antes de ligar o serviço.
+- [x] **Admissão.** Limitar a política a `analytics` e `proxy`, cada um com a sua chave pública e os seus repositórios. Verificar a assinatura antes da instalação e a média antes de ligar o serviço.
 - [x] **SC-01.** Admitir as quatro imagens aprovadas. Confirmar no K3s que Flask, Go, Rust e o proxy executam as versões assinadas. O proxy assinado serve a porta `30503` em `random`.
 - [x] **SC-02 a SC-04.** Confirmar em dry-run no servidor que o webhook recusa a imagem sem assinatura, a chave desconhecida e o proxy assinado com a chave de Analytics.
 - [x] **SC-05.** Observar 95 °C numa imagem com assinatura válida quando o Storage indica 25,42 °C. Recusar a promoção e reduzir a zero as réplicas de teste. A candidata nunca teve um Service.
 - [x] **Ensaio anterior à migração, 27 dez.** Durante 46,3 s com os quatro controlos negativos, observar 36/36 respostas corretas na porta original e 36/36 na porta protegida. Todas devolveram HTTP 200 e 25,42 °C. A amostra cobre baixa carga. Registos locais em `supply-chain/.local/continuity.jsonl`.
-- [x] **Monitorização.** Confirmar os oito resultados no Grafana via Prometheus e as quatro recusas no ficheiro de alertas do Wazuh, regra `100291`. O bloqueio de criação de índices continua por resolver.
-- [x] **Rota única, 29 dez.** O cliente e as sondas usam o nome DNS `analytics`, que aponta para `mtd.ssle-proxy.svc.cluster.local`. O Grafana e o Prometheus usam o mesmo proxy na porta `30503`. Confirmar a porta `30513` fechada e zero réplicas do proxy antigo e das três variantes antigas.
+- [x] **Monitorização.** Separar no Grafana as quatro imagens em execução dos quatro testes. O Prometheus recebe o resultado de cada verificação.
+- [x] **Rota única, 29 dez.** O cliente e as sondas usam o nome DNS `analytics`, que aponta para `mtd.proxy.svc.cluster.local`. O Grafana e o Prometheus usam o mesmo proxy na porta `30503`. Confirmar a porta `30513` fechada e zero réplicas do proxy antigo e das três variantes antigas.
 - [x] **Rotação com imagens assinadas.** Testar Go fixo, `round-robin` e regresso a `random`. Observar 50/50 respostas HTTP 200 com 25,42 °C a baixa carga. O ensaio verificou a seleção dos modos. A duração em `round-robin` foi inferior a uma volta completa.
 - [x] **Continuidade na rota única.** A 29 de dezembro, durante a verificação das imagens e os quatro controlos negativos, os 13 pedidos de acompanhamento devolveram HTTP 200 e 25,42 °C pelo Rust. O Prometheus confirmou os oito alvos disponíveis e nenhum alerta ativo no final.
 - [x] **Resultados positivos.** Atualizar a hora e o resultado por imagem em `./supply-chain/release verify`. Repetir também os testes negativos em `./supply-chain/release check` e só aceitar a rejeição pelo motivo previsto.
 - [ ] **Promoção e recuperação.** Testar uma segunda versão válida e o regresso à anterior. Confirmar a continuidade sob carga e a recuperação após indisponibilidade do verificador. Medir a duração da admissão separadamente da latência de cada pedido.
+
+### Wazuh e organização do laboratório
+
+- [x] Usar `core` para os serviços de base, `analytics` para Flask, Go e Rust e `proxy` para o único proxy MTD. Confirmar a integridade da cópia SQLite e manter as portas existentes.
+- [x] Distinguir [operações, testes e incidentes](monitoring/README.md#alertas-no-wazuh). Uma rejeição esperada durante um teste fica no nível 3. Uma falha do teste fica no nível 5.
+- [x] Validar 16 casos no `wazuh-logtest` e cinco transições do proxy em isolamento. Confirmar os níveis 8 para perda de uma variante, 10 para ausência de assinatura, 12 para assinatura não autorizada ou média errada e 14 para ausência de destino elegível.
+- [x] Confirmar no índice do Wazuh quatro ativações (`100304`), rotações reais (`100311`) e quatro rejeições esperadas por execução de `release check` (`100301`). Verificar no Grafana quatro linhas `Running` e quatro testes `Passed`.
+- [ ] Medir o tempo entre a falha controlada de uma variante, a comutação e a recuperação num ensaio de carga. Conferir os eventos com o registo do proxy.
 
 ## 4. Grafana · Percurso real do pedido · 29 dez.
 
@@ -85,12 +93,12 @@ Na raiz de `proj2`, usar `./supply-chain/release check` para repetir os cinco ce
 - [x] Expor `mtd_mode`, `mtd_backend_active`, `mtd_backend_healthy` e `mtd_route_changes_total` no [Prometheus](monitoring/README.md). Confirmar a recolha no K3s.
 - [ ] Propagar o ID também no Flask e correlacionar os eventos do cliente, proxy e serviços. Confirmar a instância que respondeu e o digest da imagem em execução por pedido. Associar o resultado da validação.
 - [ ] Enviar os eventos JSON para Loki através do Alloy. Guardar IDs de pedido e digests nos campos dos eventos. Usar etiquetas com poucos valores, como serviço, implementação e ambiente.
-- [x] Mostrar no [Grafana](http://127.0.0.1:3000/d/ssle-mtd/ssle-mtd-request-flow?kiosk&theme=light) o percurso do último pedido e a imagem da rota ativa. Usar Business Text e SVG com atualização de 2 s. Indicar cache segundo a resposta do Analytics.
+- [x] Mostrar no [Grafana](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=light) o percurso do último pedido e a imagem da rota ativa. Usar Business Text e SVG com atualização de 2 s. Indicar cache segundo a resposta do Analytics.
 - [x] Selecionar pedidos individuais e consultar a imagem configurada, o estado HTTP, a duração, a média e as últimas rotações. Manter 180 pedidos e 24 mudanças em memória.
 - [x] Comparar 180 pedidos do painel com o JSON do proxy, incluindo transições entre variantes. Conferir os três IDs de imagem com os pods do K3s.
 - [ ] Medir a duração das trocas sob carga e confirmar a leitura do Storage por correlação de eventos.
 - [x] **Supply chain.** Validar no navegador **Deployed images** com quatro imagens verificadas e **Security tests** com quatro resultados `Passed`. A coluna `Observed` mostra `Rejected` quando a defesa bloqueou a candidata. A hora pertence à última verificação de cada linha.
-- [ ] **Desempenho:** alinhar as rotações e rejeições com os gráficos da secção 1. Acrescentar alertas para falta de alternativas saudáveis e rejeição de imagens. Testar a entrega e a resolução no Alertmanager.
+- [ ] **Desempenho.** Alinhar as rotações e rejeições com os gráficos da secção 1. Testar a entrega e a resolução dos alertas do Prometheus no Alertmanager.
 
 **Teste do painel.** Escolher um pedido imediatamente antes e outro depois de uma rotação. Confirmar ambos nos logs. O Prometheus recolhe métricas a cada 5 s no Compose e a cada 15 s no Incus. Pode omitir trocas intermédias. O diagrama deve sinalizar dados ausentes ou antigos.
 
@@ -98,7 +106,7 @@ Na raiz de `proj2`, usar `./supply-chain/release check` para repetir os cinco ce
 
 | Configuração | O que comparar |
 | --- | --- |
-| A · Flask direto | Referência do projeto 2 antes de acrescentar o proxy, em K3s e Compose |
+| A · Flask direto | Referência da plataforma antes de acrescentar o proxy, em K3s e Compose |
 | B · Proxy com Flask fixo | Custo de adicionar o proxy |
 | C · Proxy com MTD | Efeito da rotação, em regime normal e com uma falha controlada |
 | D · Proxy com MTD e Cosign | Custo de admitir atualizações e continuidade perante uma rejeição |
@@ -117,7 +125,7 @@ Na raiz de `proj2`, usar `./supply-chain/release check` para repetir os cinco ce
 
 ### Relatório · 50%
 
-- [ ] **Introdução e arquitetura de serviços.** Explicar a finalidade do sistema, incluir o diagrama e identificar o que foi reutilizado, adaptado e acrescentado ao projeto 1.
+- [ ] **Introdução e arquitetura de serviços.** Explicar a finalidade do sistema, incluir o diagrama e identificar o que foi reutilizado, adaptado e acrescentado aa plataforma de monitorização original.
 - [ ] **Gestão e mitigação do risco.** Para cada falha, identificar ativos, superfície de ataque, pressupostos, impacto, árvore de ataque e defesa e risco residual.
 - [ ] **Abordagem às duas falhas.** Explicar a escolha dos mecanismos, as condições em que funcionam e as decisões de recuperação.
 - [ ] **Avaliação da eficácia e escalabilidade.** Apresentar o método e os resultados medidos na secção 5. Distinguir as simulações dos testes com os mecanismos ativos.

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export PATH="$PWD/../infra/incus/bin:$PATH"
 node() { incus exec k3s-security -- "$@"; }
 master() { incus exec k3s-master -- k3s "$@"; }
-[[ $(incus config get k3s-security user.ssle) == supply-chain ]]
+[[ $(incus config get k3s-security user.purpose) == supply-chain ]]
 if ! node test -x /usr/local/bin/k3s; then
  incus exec k3s-node1 -- tar -C / -cf - usr/local/bin/k3s var/lib/rancher/k3s/agent/images/k3s-airgap-images-amd64.tar.zst |
   node tar -C / -xf - --no-same-owner
@@ -26,14 +26,14 @@ Type=notify
 Delegate=yes
 LimitNOFILE=1048576
 TimeoutStartSec=240
-ExecStart=/usr/local/bin/k3s agent --node-ip=10.171.72.94 --flannel-iface=eth0 --kube-proxy-arg=masquerade-all=true --snapshotter=overlayfs --kubelet-arg=feature-gates=KubeletInUserNamespace=true --prefer-bundled-bin --kubelet-arg=runtime-request-timeout=8m --server=https://10.171.72.74:6443 --token-file=/etc/ssle-agent-token --node-label=ssle-role=security --node-taint=ssle-role=security:NoSchedule
+ExecStart=/usr/local/bin/k3s agent --node-ip=10.171.72.94 --flannel-iface=eth0 --kube-proxy-arg=masquerade-all=true --snapshotter=overlayfs --kubelet-arg=feature-gates=KubeletInUserNamespace=true --prefer-bundled-bin --kubelet-arg=runtime-request-timeout=8m --server=https://10.171.72.74:6443 --token-file=/etc/k3s-agent-token --node-label=role=security --node-taint=role=security:NoSchedule
 [Install]
 WantedBy=multi-user.target
 UNIT
 if ! node systemctl is-active --quiet k3s-agent; then
- master token create --ttl 15m --description ssle-security-bootstrap | node sh -c 'umask 077; cat > /etc/ssle-agent-token'
+ master token create --ttl 15m --description security-bootstrap | node sh -c 'umask 077; cat > /etc/k3s-agent-token'
  node systemctl daemon-reload
  node systemctl enable --now k3s-agent
 fi
 master kubectl wait --for=condition=Ready node/k3s-security --timeout=120s
-master kubectl get nodes -L ssle-role
+master kubectl get nodes -L role

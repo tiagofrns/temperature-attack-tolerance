@@ -2,15 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$PWD/bin:$PATH"
-kubectl() { incus exec k3s-master -- k3s kubectl --request-timeout=8s -n ssle "$@"; }
+kubectl() { incus exec k3s-master -- k3s kubectl --request-timeout=8s -n core "$@"; }
 kubectl get nodes
 kubectl get deployments,pvc
 kubectl rollout status deployment/temperature-client --timeout=45s
-bin/project2-checksums | kubectl exec -i deployment/temperature-client -- sha256sum --check -
-[[ $(kubectl get service analytics -o jsonpath='{.spec.externalName}') == mtd.ssle-proxy.svc.cluster.local ]]
-protected() { incus exec k3s-master -- k3s kubectl --request-timeout=8s -n ssle-proxy "$@"; }
+bin/client-checksums | kubectl exec -i deployment/temperature-client -- sha256sum --check -
+[[ $(kubectl get service analytics -o jsonpath='{.spec.externalName}') == mtd.proxy.svc.cluster.local ]]
+protected() { incus exec k3s-master -- k3s kubectl --request-timeout=8s -n proxy "$@"; }
 [[ $(protected get service mtd -o jsonpath='{.spec.ports[0].nodePort}') == 30503 ]]
-[[ $(protected get pod -l app=ssle-proxy -o json | python3 -c '
+[[ $(protected get pod -l app=proxy -o json | python3 -c '
 import json,sys
 print(sum(not p["metadata"].get("deletionTimestamp") for p in json.load(sys.stdin)["items"]))') == 1 ]]
 ../../supply-chain/release verify

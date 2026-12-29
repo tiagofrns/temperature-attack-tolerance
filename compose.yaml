@@ -69,7 +69,7 @@ services:
   # Keep the original DNS name for the client and Prometheus.
   proxy:
     <<: *service
-    image: ssle-mtd-proxy:local
+    image: mtd-proxy:local
     networks:
       default:
         aliases: [analytics]

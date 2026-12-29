@@ -17,18 +17,18 @@ x-analytics: &analytics
 services:
   analytics-go:
     <<: *analytics
-    image: ssle-analytics-go:local
+    image: analytics-go:local
   analytics-rust:
     <<: *analytics
-    image: ssle-analytics-rust:local
+    image: analytics-rust:local
   proxy:
     environment:
       ANALYTICS_BACKEND: ${ANALYTICS_BACKEND:-flask}
       MTD_MODE: ${MTD_MODE:-static}
       GO_URL: http://analytics-go:5003
-      GO_IMAGE: ssle-analytics-go:local
+      GO_IMAGE: analytics-go:local
       RUST_URL: http://analytics-rust:5003
-      RUST_IMAGE: ssle-analytics-rust:local
+      RUST_IMAGE: analytics-rust:local
     depends_on:
       analytics-go: {condition: service_started}
       analytics-rust: {condition: service_started}

@@ -1,25 +1,25 @@
 #!/bin/bash
-# Called once with the four project instances up. Credentials travel only over Incus.
+# Called once with the four dedicated instances up. Credentials travel only over Incus.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$PWD/../infra/incus/bin:$PATH"
 umask 077
 for name in build-server signing-server oci-registry; do
- [[ $(incus config get "$name" user.ssle) == supply-chain ]]
+ [[ $(incus config get "$name" user.purpose) == supply-chain ]]
 done
-incus exec oci-registry -- cat /etc/ssle/registry.crt >.local/registry.crt
+incus exec oci-registry -- cat /etc/supply-chain/registry.crt >.local/registry.crt
 for name in build-server signing-server; do
- incus exec "$name" -- install -d -m 700 /root/.docker /etc/ssle
+ incus exec "$name" -- install -d -m 700 /root/.docker /etc/supply-chain
  account=publisher
  if [[ $name == signing-server ]]; then account=signer; fi
- incus exec oci-registry -- cat /etc/ssle/"$account".json |
+ incus exec oci-registry -- cat /etc/supply-chain/"$account".json |
    incus exec "$name" -- sh -c 'umask 077; cat >/root/.docker/config.json'
- incus exec "$name" -- sh -c 'cat >/etc/ssle/registry.crt' <.local/registry.crt
+ incus exec "$name" -- sh -c 'cat >/etc/supply-chain/registry.crt' <.local/registry.crt
 done
 incus file push .local/cosign signing-server/usr/local/bin/cosign
 incus exec signing-server -- bash -se <<'SIGN'
 umask 077
-cd /etc/ssle
+cd /etc/supply-chain
 chown root:root /usr/local/bin/cosign
 chmod 755 /usr/local/bin/cosign
 for role in analytics infrastructure; do
@@ -31,7 +31,7 @@ for role in analytics infrastructure; do
 done
 SIGN
 for role in analytics infrastructure; do
- incus exec signing-server -- cat "/etc/ssle/$role.pub" > ".local/$role.pub"
+ incus exec signing-server -- cat "/etc/supply-chain/$role.pub" > ".local/$role.pub"
 done
 incus stop signing-server --timeout 45
 if ! incus exec build-server -- test -e /opt/rust/bin/rustc; then

@@ -1,24 +1,24 @@
 # Operar o K3s no Ubuntu
 
-Este guia pressupõe o laboratório já instalado. O projeto Incus chama-se `ssle-p1` e usa `ssle` para o cliente e o Storage, `ssle-analytics` para as variantes, `ssle-proxy` para o proxy e `cosign-system` para o Sigstore. Usa o nome do projeto em cada comando Incus para selecionar os contentores certos.
+Este guia pressupõe o laboratório já instalado. O cluster usa `core` para o cliente e o Storage, `analytics` para as variantes, `proxy` para o proxy e `cosign-system` para o Sigstore. O comando local identifica o ambiente Incus pelo nó `k3s-master`.
 
 ## 1. Confirmar o estado
 
 ```bash
-incus --project ssle-p1 list
+./infra/incus/bin/incus list
 ```
 
 Arranca os serviços abaixo, indicando apenas os que estiverem parados.
 
 ```bash
-incus --project ssle-p1 start oci-registry k3s-master k3s-security k3s-node1
+./infra/incus/bin/incus start oci-registry k3s-master k3s-security k3s-node1
 ```
 
 Quando o K3s estiver disponível, confirma o estado dos nós, do proxy e das três variantes.
 
 ```bash
-incus --project ssle-p1 exec k3s-master -- k3s kubectl get nodes
-incus --project ssle-p1 exec k3s-master -- k3s kubectl get pods,svc -A | grep -E 'ssle|cosign-system'
+./infra/incus/bin/incus exec k3s-master -- k3s kubectl get nodes
+./infra/incus/bin/incus exec k3s-master -- k3s kubectl get pods,svc -A | grep -E '^(core|analytics|proxy|cosign-system) '
 ```
 
 Os nós permitem consultar a aplicação. A verificação completa também usa `prometheus-container`, `wazuh-container`, `dns-server-container` e `mail-container`. O arranque automático está desativado. Verifica a memória e o disco disponíveis antes de ligar o conjunto. O Wazuh tem um limite de 3 GiB de RAM e o indexador usa uma heap de 768 MiB.
@@ -28,7 +28,7 @@ Os nós permitem consultar a aplicação. A verificação completa também usa `
 Abre dois terminais no Ubuntu. No primeiro, segue os registos do proxy.
 
 ```bash
-incus --project ssle-p1 exec k3s-master -- k3s kubectl -n ssle-proxy logs -f -l app=ssle-proxy --tail=5
+./infra/incus/bin/incus exec k3s-master -- k3s kubectl -n proxy logs -f -l app=proxy --tail=5
 ```
 
 No segundo, faz o pedido.
@@ -48,7 +48,7 @@ O ID da imagem é recolhido durante a instalação. O proxy regista as consultas
 
 ## 3. Selecionar o modo ou a variante
 
-Na raiz de `proj2`, escolhe uma operação.
+Na raiz do repositório, escolhe uma operação.
 
 | Comando | Resultado |
 | --- | --- |
@@ -61,7 +61,7 @@ Na raiz de `proj2`, escolhe uma operação.
 | `./infra/incus/integrar` | Atualiza o cliente e as regras de alerta. Verifica as versões assinadas. |
 | `./supply-chain/release check` | Atualiza as duas tabelas no Grafana e testa as rejeições. |
 
-O comando de seleção usa apenas as [imagens verificadas](../../supply-chain/README.md). O Service `ssle-proxy/mtd` expõe a porta `30503` e o cliente continua a usar `analytics:5003` através de DNS. A mudança de modo prepara a nova configuração antes de mover o seletor do Service. A anterior fica com zero réplicas após quatro segundos. As rotações agendadas acontecem dentro do processo, sem criar pods.
+O comando de seleção usa apenas as [imagens verificadas](../../supply-chain/README.md). O Service `proxy/mtd` expõe a porta `30503` e o cliente continua a usar `analytics:5003` através de DNS. A mudança de modo prepara a nova configuração antes de mover o seletor do Service. A anterior fica com zero réplicas após quatro segundos. As rotações agendadas acontecem dentro do processo, sem criar pods.
 
 ## 4. Monitorização e paragem
 
@@ -70,8 +70,8 @@ O comando de seleção usa apenas as [imagens verificadas](../../supply-chain/RE
 - Para desligar só a aplicação, para primeiro o nó de trabalho e depois o nó principal. Os volumes permanecem no disco.
 
 ```bash
-incus --project ssle-p1 stop k3s-node1 --timeout 150
-incus --project ssle-p1 stop k3s-security --timeout 150
-incus --project ssle-p1 stop k3s-master --timeout 150
-incus --project ssle-p1 stop oci-registry --timeout 150
+./infra/incus/bin/incus stop k3s-node1 --timeout 150
+./infra/incus/bin/incus stop k3s-security --timeout 150
+./infra/incus/bin/incus stop k3s-master --timeout 150
+./infra/incus/bin/incus stop oci-registry --timeout 150
 ```

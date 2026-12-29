@@ -5,15 +5,15 @@ export PATH="$PWD/../infra/incus/bin:$PATH"
 kubectl() { incus exec k3s-master -- k3s kubectl "$@"; }
 # The lab has no default route. Verify the pinned upstream image before import.
 upstream=ghcr.io/sigstore/policy-controller/policy-controller@sha256:0bcd60beb93f4427c29cf3a669743caf58490e98ded4380c33c09f092734a6ab
-local_image=ssle-policy-controller:v0.13.1-0bcd60beb93f
+local_image=policy-controller:v0.13.1-0bcd60beb93f
 docker image inspect "$upstream" >/dev/null 2>&1 || docker pull "$upstream"
 expected=$(docker image inspect "$upstream" --format '{{.Id}}')
 docker tag "$upstream" "$local_image"
 docker save "$local_image" | incus exec k3s-security -- k3s ctr images import --no-unpack - >/dev/null
 incus exec k3s-security -- k3s crictl inspecti -o go-template --template '{{.status.id}}' "docker.io/library/$local_image" | grep -Fx "$expected"
 kubectl create namespace cosign-system --dry-run=client -o yaml | kubectl apply -f -
-incus exec oci-registry -- cat /etc/ssle/registry.crt > .local/registry.crt
-python3 -c 'import json;print(json.dumps({"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"ssle-registry-ca","namespace":"cosign-system"},"data":{"registry.crt":open(".local/registry.crt").read()}}))' | kubectl apply -f -
+incus exec oci-registry -- cat /etc/supply-chain/registry.crt > .local/registry.crt
+python3 -c 'import json;print(json.dumps({"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"registry-ca","namespace":"cosign-system"},"data":{"registry.crt":open(".local/registry.crt").read()}}))' | kubectl apply -f -
 .local/linux-amd64/helm template policy-controller .local/policy.tgz -n cosign-system -f setup/controller.yaml --include-crds --no-hooks |
  kubectl apply --server-side -f -
 kubectl -n cosign-system rollout status deploy/policy-controller-webhook --timeout=150s

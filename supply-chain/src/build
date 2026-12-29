@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$PWD/../infra/incus/bin:$PATH"
 builder() { incus exec build-server -- "$@"; }
-[[ $(incus config get build-server user.ssle) == supply-chain ]]
+[[ $(incus config get build-server user.purpose) == supply-chain ]]
 if [[ $(incus list '^build-server$' -f csv -c s) == STOPPED ]]; then incus start build-server; fi
 trap 'incus stop build-server --timeout 60' EXIT
 for i in {1..30}; do
@@ -19,8 +19,8 @@ for label; do
   go-unsigned|go-untrusted|go-wrong|proxy-cross) name=${label%-*}; scenario=${label#*-};;
   *) echo "Invalid build target: $label" >&2; exit 2;;
  esac
- repo=10.171.72.91:5050/ssle/$name
- d=$(builder mktemp -d /var/tmp/ssle.XXXXXXXX)
+ repo=10.171.72.91:5050/$name
+ d=$(builder mktemp -d /var/tmp/build.XXXXXXXX)
  tar -C .. --exclude=target --exclude=__pycache__ -cf - apps/analytics apps/proxy monitoring/resource_exporter.py supply-chain/src/image.py |
    builder tar -C "$d" --no-same-owner -xf -
  builder bash -se -- "$d" "$name" "$scenario" "$repo" <<'BUILD' | tee ".local/$label.log"

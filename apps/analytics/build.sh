@@ -17,5 +17,5 @@ for variant in go rust; do
   cp "rust/target/$target/release/analytics-rust" "$work/analytics"
   ;;
  esac
- docker build --network none -f Dockerfile -t "ssle-analytics-$variant:local" "$work"
+ docker build --network none -f Dockerfile -t "analytics-$variant:local" "$work"
 done

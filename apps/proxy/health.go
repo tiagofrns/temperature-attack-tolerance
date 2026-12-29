@@ -26,7 +26,7 @@ func (p *pool) get(ctx context.Context, address string, r *route, v any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "ssle-mtd-health/1")
+	req.Header.Set("User-Agent", "mtd-health/1")
 	res, err := p.client.Do(req)
 	if err != nil {
 		return err
@@ -195,6 +195,10 @@ func (p *pool) checkAll(ctx context.Context) {
 			s.passes++
 			if s.passes >= 2 {
 				s.healthy = true
+				if s.wasDown {
+					p.audit("recovery", "none", s.route.backend)
+					s.wasDown = false
+				}
 				s.version++
 				p.log.Info("backend_ready", "backend", s.route.backend, "image", s.route.image)
 			}

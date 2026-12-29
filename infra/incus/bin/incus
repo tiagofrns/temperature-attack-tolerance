@@ -1,2 +1,9 @@
 #!/bin/bash
-exec /usr/bin/incus --quiet --project ssle-p1 "$@"
+# Locate exactly one cluster, including installations with an existing Incus name.
+set -euo pipefail
+scope=${LAB_INCUS_PROJECT:-}
+if [[ -z $scope ]]; then
+ scope=$(/usr/bin/incus list --all-projects '^k3s-master$' -f csv -c en | awk -F, '$2=="k3s-master"{print $1}')
+ [[ -n $scope && $scope != *$'\n'* ]] || { echo "Define LAB_INCUS_PROJECT para selecionar o cluster." >&2; exit 1; }
+fi
+exec /usr/bin/incus --quiet --project "$scope" "$@"

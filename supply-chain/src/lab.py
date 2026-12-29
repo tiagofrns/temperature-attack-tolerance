@@ -1,4 +1,4 @@
-"""Operations restricted to the Project 2 Incus project and registry."""
+"""Operations restricted to the local monitoring environment and registry."""
 import json
 import re
 import subprocess as sp
@@ -34,10 +34,10 @@ def ref(label):
         raise ValueError(label)
     name = label.split("-")[0]
     value = (LOCAL / (label + ".ref")).read_text().strip()
-    if not re.fullmatch(re.escape(REGISTRY + "/ssle/" + name) + r"@sha256:[0-9a-f]{64}", value):
+    if not re.fullmatch(re.escape(REGISTRY + "/" + name) + r"@sha256:[0-9a-f]{64}", value):
         raise ValueError("Invalid manifest reference")
     return value
 
 
 def namespace(name):
-    return "ssle-proxy" if name == "proxy" else "ssle-analytics"
+    return "proxy" if name == "proxy" else "analytics"

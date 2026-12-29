@@ -1,4 +1,4 @@
-# SSLE · Projeto 2 | Monitorização de temperaturas
+# Monitorização de temperaturas
 
 O cliente pede `GET /average` ao [proxy em Go](apps/proxy/main.go). O proxy encaminha o pedido para uma implementação de Analytics. Flask, Go e Rust calculam a média a partir do mesmo Storage. O proxy pode manter uma variante fixa ou rodar entre as variantes saudáveis.
 
@@ -13,13 +13,17 @@ Cliente ──→ Proxy Go ─────┼─ Go ────┼──→ Sto
 
 ## Acompanhar os pedidos no Grafana
 
-Com o proxy do K3s ativo, executa `./monitoring/grafana/start` e abre o [diagrama em direto](http://127.0.0.1:3000/d/ssle-mtd/ssle-mtd-request-flow?kiosk&theme=light). Seleciona uma linha em **Requests** para rever o percurso. O topo continua a mostrar a imagem ativa. Em **Rotations** consulta a hora e o motivo de cada troca. Os gráficos do Prometheus mostram o histórico da rota e a latência do cliente. [Funcionamento e limites](monitoring/README.md#grafana-no-ubuntu).
+Com o proxy do K3s ativo, executa `./monitoring/grafana/start` e abre o [diagrama em direto](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=light). Seleciona uma linha em **Requests** para rever o percurso. O topo continua a mostrar a imagem ativa. Em **Rotations** consulta a hora e o motivo de cada troca. Os gráficos do Prometheus mostram o histórico da rota e a latência do cliente. [Funcionamento e limites](monitoring/README.md#grafana-no-ubuntu).
 
 ## Verificar as atualizações
 
 Executa `./supply-chain/release check` e abre **Supply chain** no Grafana. **Deployed images** mostra as quatro imagens à data da última verificação. Em **Security tests**, uma rejeição pelo motivo esperado dá `Passed`. Para atualizar só as imagens em execução, usa `./supply-chain/release verify`. O cliente, o diagrama e o Prometheus usam o mesmo [proxy assinado](http://10.171.72.74:30503/average).
 
 Para publicar uma alteração, usa `./supply-chain/release go`. Podes trocar `go` por `flask`, `rust` ou `proxy`. [Como funciona a aprovação](supply-chain/README.md).
+
+## Consultar os alertas
+
+No [Wazuh](https://10.171.72.186/), filtra por `rule.groups:incidents` para investigar falhas, `rule.groups:security_tests` para rever os testes ou `rule.groups:operations` para ver ativações e rotações. [Regras e níveis de alerta](monitoring/README.md#alertas-no-wazuh).
 
 ## Ver o proxy do laboratório
 
@@ -32,12 +36,12 @@ curl -i --noproxy '*' http://10.171.72.74:30503/average
 `X-MTD-Mode` indica o modo e `X-MTD-Backend` identifica a variante. Procura o valor de `X-Request-ID` nos registos para saber que imagem estava configurada, o estado HTTP e a duração desse pedido.
 
 ```bash
-incus --project ssle-p1 exec k3s-master -- k3s kubectl -n ssle-proxy logs -f -l app=ssle-proxy --tail=5
+./infra/incus/bin/incus exec k3s-master -- k3s kubectl -n proxy logs -f -l app=proxy --tail=5
 ```
 
 ### Selecionar o modo no K3s
 
-| Comando na raiz de `proj2` | Comportamento |
+| Comando na raiz do repositório | Comportamento |
 | --- | --- |
 | `./infra/incus/proxy random` | Escolhe outra variante saudável ao fim de 20 a 40 segundos. |
 | `./infra/incus/proxy round-robin` | Percorre Flask → Go → Rust a cada 30 segundos, saltando as indisponíveis. |
@@ -53,7 +57,7 @@ O modo `static` espera pela recuperação da mesma variante. Em `random` e `roun
 
 ## Executar localmente com Docker Compose
 
-O Compose usa a porta 5003 no Ubuntu e uma base de dados própria. O sensor acrescenta leituras, por isso a média pode diferir da do K3s. Executa os comandos na raiz de `proj2`.
+O Compose usa a porta 5003 no Ubuntu e uma base de dados própria. O sensor acrescenta leituras, por isso a média pode diferir da do K3s. Executa os comandos na raiz do repositório.
 
 **Na primeira utilização ou após alterar o código**, constrói as imagens com Docker e Go 1.22 ou superior.
 
@@ -92,7 +96,7 @@ A mudança de modo recria o único proxy local e pode interromper pedidos brevem
 ## Onde alterar o código
 
 ```text
-proj2/
+temperature-attack-tolerance/
 ├── apps/
 │   ├── proxy/             Proxy HTTP em Go
 │   ├── analytics/         Cálculo da média
@@ -111,7 +115,7 @@ proj2/
 └── TODO.md                Plano de trabalho
 ```
 
-O projeto dá continuidade aos serviços do [projeto 1](https://github.com/tiagofrns/containerized-threat-monitoring).
+A plataforma reutiliza os serviços do [Containerized Threat Monitoring](https://github.com/tiagofrns/containerized-threat-monitoring).
 
 ## Utilização de IA
 

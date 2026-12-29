@@ -1,15 +1,71 @@
 #!/bin/bash
+# Install only our decoder and rules, then subscribe the worker to routing events.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-export PATH="$PWD/../infra/incus/bin:$PATH"
-incus exec wazuh-container -- sh -ec '
- file=/var/ossec/etc/rules/ssle-supply-chain.xml
- tmp=$(mktemp)
- trap "unlink $tmp" EXIT
- cat >"$tmp"
- if cmp -s "$tmp" "$file"; then exit 0; fi
- if grep -q "id=\"100291\"" /var/ossec/etc/rules/*.xml; then echo "Rule ID in use"; exit 1; fi
- install -o root -g wazuh -m 640 "$tmp" "$file"
- if ! /var/ossec/bin/wazuh-analysisd -t; then unlink "$file"; exit 1; fi
- systemctl restart wazuh-manager
- systemctl is-active wazuh-manager' < setup/wazuh.xml
+cd "$(dirname "$0")"
+export PATH="$PWD/../../infra/incus/bin:$PATH"
+tar cf - wazuh.xml routing-decoder.xml | incus exec wazuh-container -- bash -ec '
+  cd /var/ossec
+  work=$(mktemp -d)
+  tar -C "$work" --no-same-owner -xf -
+  rules=etc/rules/release-routing.xml
+  decoder=etc/decoders/mtd-routing.xml
+  if cmp -s "$work/wazuh.xml" "$rules" && cmp -s "$work/routing-decoder.xml" "$decoder"; then
+    unlink "$work/wazuh.xml"; unlink "$work/routing-decoder.xml"; rmdir "$work"; exit 0
+  fi
+  for f in etc/rules/*.xml; do
+    if [[ $f != "$rules" ]] && grep -Eq "id=\"1003(0[0-7]|1[0-5])\"" "$f"; then
+      echo "Conflicting rule in $f" >&2; exit 1
+    fi
+  done
+  for f in "$rules" "$decoder"; do
+    if [[ -f $f ]]; then cp -p "$f" "$work/${f##*/}.previous"; fi
+  done
+  restore() {
+    trap - ERR
+    for f in "$rules" "$decoder"; do
+      if [[ -f $work/${f##*/}.previous ]]; then cp -p "$work/${f##*/}.previous" "$f"; else unlink "$f"; fi
+    done
+    systemctl restart wazuh-manager
+    exit 1
+  }
+  trap restore ERR
+  install -m 640 -o root -g wazuh "$work/wazuh.xml" "$rules"
+  install -m 640 -o root -g wazuh "$work/routing-decoder.xml" "$decoder"
+  bin/wazuh-analysisd -t
+  systemctl restart wazuh-manager
+  systemctl is-active wazuh-manager'
+incus exec k3s-node1 -- python3 - <<'PY'
+from pathlib import Path
+import subprocess
+conf = Path("/var/ossec/etc/ossec.conf")
+original = conf.read_text()
+path = "/var/log/pods/proxy_proxy-*/proxy/*.log"
+block = f"""
+  <localfile>
+    <location>{path}</location>
+    <log_format>syslog</log_format>
+    <restrict type="pcre2">"integration":"mtd_routing"</restrict>
+  </localfile>
+"""
+if "</ossec_config>" not in original:
+    raise SystemExit("Missing agent configuration")
+# Discover new proxy log files before the first scheduled rotation (20 s).
+options = conf.with_name("local_internal_options.conf")
+previous = options.read_text()
+updated = previous
+if not any(line.startswith("logcollector.vcheck_files=") for line in previous.splitlines()):
+    updated += "\nlogcollector.vcheck_files=5\n"
+if path in original and updated == previous:
+    raise SystemExit(0)
+try:
+    if path not in original:
+        conf.write_text(original.replace("</ossec_config>", block+"</ossec_config>", 1))
+    options.write_text(updated)
+    subprocess.run(["/var/ossec/bin/wazuh-logcollector", "-t"], check=True)
+    subprocess.run(["systemctl", "restart", "wazuh-agent"], check=True)
+except Exception:
+    conf.write_text(original)
+    options.write_text(previous)
+    subprocess.run(["systemctl", "restart", "wazuh-agent"], check=False)
+    raise
+PY

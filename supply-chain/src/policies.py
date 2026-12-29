@@ -1,4 +1,4 @@
-"""Apply trust policy before admitting any workload. Never label the P1 namespace."""
+"""Apply trust policy before admitting any workload. Never label the core namespace."""
 import base64
 import secrets
 import subprocess
@@ -18,10 +18,10 @@ server = "https://10.171.72.91:5050"
   ca = "registry.crt"
 TOML
         """, data=(LOCAL/"registry.crt").read_text())
-    reader = node("oci-registry", "cat", "/etc/ssle/reader.json")
+    reader = node("oci-registry", "cat", "/etc/supply-chain/reader.json")
     for group, repos, role in (("analytics", ("flask", "go", "rust"), "analytics"),
                                ("proxy", ("proxy",), "infrastructure")):
-        ns = "ssle-" + group
+        ns = group
         apply({"apiVersion":"v1", "kind":"Namespace",
                "metadata":{"name":ns, "labels":{"policy.sigstore.dev/include":"true"}}})
         apply({"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/dockerconfigjson",
@@ -30,17 +30,17 @@ TOML
         if group == "proxy" and not kube("-n", ns, "get", "secret", "mtd-dashboard", "--ignore-not-found", "-o", "name"):
             apply({"apiVersion":"v1","kind":"Secret","metadata":{"name":"mtd-dashboard","namespace":ns},
                    "data":{"token":base64.b64encode(secrets.token_hex(32).encode()).decode()}})
-        allowed = [REGISTRY + "/ssle/" + name for name in repos]
+        allowed = [REGISTRY + "/" + name for name in repos]
         apply({"apiVersion":"policy.sigstore.dev/v1beta1","kind":"ClusterImagePolicy",
                "metadata":{"name":ns+"-signers"},
                "spec":{"images":[{"glob":repo+"@sha256:*"} for repo in allowed],
                        "authorities":[{"name":role,"key":{"data":(LOCAL/(role+".pub")).read_text()}}]}})
         # Enforce role-to-repository binding independently of the signature.
-        regex = REGISTRY.replace(".", "[.]") + "/ssle/("+"|".join(repos)+")@sha256:[a-f0-9]{64}"
+        regex = REGISTRY.replace(".", "[.]") + "/("+"|".join(repos)+")@sha256:[a-f0-9]{64}"
         selector = {"matchLabels":{"kubernetes.io/metadata.name":ns}}
         conditions = [f"object.spec.{field}.all(c, c.image.matches('^{regex}$'))"
                       for field in ("containers","initContainers","ephemeralContainers")]
-        policy = "ssle-allowed-"+group
+        policy = "allowed-"+group
         apply({"apiVersion":"admissionregistration.k8s.io/v1","kind":"ValidatingAdmissionPolicy",
                "metadata":{"name":policy},
                "spec":{"failurePolicy":"Fail","matchConstraints":{"namespaceSelector":selector,
