@@ -1,11 +1,11 @@
 #!/bin/bash
-# Atualiza Analytics, cliente, regras de monitorização e proxy do projeto 2.
+# Atualiza o cliente e as regras. O proxy e as variantes usam a publicação assinada.
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$PWD/bin:$PATH"
 root=$(cd ../.. && pwd)
 kubectl() { incus exec k3s-master -- k3s kubectl -n ssle "$@"; }
-kubectl wait --for=condition=Ready node/k3s-master node/k3s-node1 --timeout=45s
+kubectl wait --for=condition=Ready node/k3s-master node/k3s-node1 node/k3s-security --timeout=45s
 incus exec prometheus-container -- systemctl is-active --quiet prometheus
 
 local_image=temperature-attack-tolerance-baseline:local
@@ -33,7 +33,7 @@ rollback() {
  exit 1
 }
 trap rollback ERR
-for name in analytics temperature-client; do
+for name in temperature-client; do
  before[$name]=$(kubectl get deployment "$name" -o jsonpath='{.spec.template.spec.containers[0].image}')
  if [[ ${before[$name]} != "$image" ]]; then
   kubectl set image deployment/"$name" "$name=$image"
@@ -42,7 +42,7 @@ for name in analytics temperature-client; do
  kubectl rollout status deployment/"$name" --timeout=180s
 done
 trap - ERR
-echo "Analytics e cliente usam $image"
+echo "O cliente usa $image"
 incus file push "$root/monitoring/config/alerts.yml" prometheus-container/root/project2-alerts.yml
 incus exec prometheus-container -- python3 - <bin/project2-rules.py
-./proxy
+../../supply-chain/release verify

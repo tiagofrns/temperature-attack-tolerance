@@ -1,6 +1,6 @@
 # Operar o K3s no Ubuntu
 
-Este guia pressupõe o laboratório já instalado. O projeto Incus chama-se `ssle-p1` e o namespace do Kubernetes é `ssle`. Usa o nome do projeto em cada comando Incus para selecionar os contentores certos.
+Este guia pressupõe o laboratório já instalado. O projeto Incus chama-se `ssle-p1` e usa `ssle` para o cliente e o Storage, `ssle-analytics` para as variantes, `ssle-proxy` para o proxy e `cosign-system` para o Sigstore. Usa o nome do projeto em cada comando Incus para selecionar os contentores certos.
 
 ## 1. Confirmar o estado
 
@@ -8,17 +8,17 @@ Este guia pressupõe o laboratório já instalado. O projeto Incus chama-se `ssl
 incus --project ssle-p1 list
 ```
 
-Se os dois nós estiverem parados, arranca-os. Se só um estiver parado, indica apenas o nome desse nó.
+Arranca os serviços abaixo, indicando apenas os que estiverem parados.
 
 ```bash
-incus --project ssle-p1 start k3s-master k3s-node1
+incus --project ssle-p1 start oci-registry k3s-master k3s-security k3s-node1
 ```
 
 Quando o K3s estiver disponível, confirma o estado dos nós, do proxy e das três variantes.
 
 ```bash
 incus --project ssle-p1 exec k3s-master -- k3s kubectl get nodes
-incus --project ssle-p1 exec k3s-master -- k3s kubectl -n ssle get pods,svc
+incus --project ssle-p1 exec k3s-master -- k3s kubectl get pods,svc -A | grep -E 'ssle|cosign-system'
 ```
 
 Os nós permitem consultar a aplicação. A verificação completa também usa `prometheus-container`, `wazuh-container`, `dns-server-container` e `mail-container`. O arranque automático está desativado. Verifica a memória e o disco disponíveis antes de ligar o conjunto. O Wazuh tem um limite de 3 GiB de RAM e o indexador usa uma heap de 768 MiB.
@@ -28,7 +28,7 @@ Os nós permitem consultar a aplicação. A verificação completa também usa `
 Abre dois terminais no Ubuntu. No primeiro, segue os registos do proxy.
 
 ```bash
-incus --project ssle-p1 exec k3s-master -- k3s kubectl -n ssle logs -f deployment/mtd-proxy --tail=5
+incus --project ssle-p1 exec k3s-master -- k3s kubectl -n ssle-proxy logs -f -l app=ssle-proxy --tail=5
 ```
 
 No segundo, faz o pedido.
@@ -52,18 +52,16 @@ Na raiz de `proj2`, escolhe uma operação.
 
 | Comando | Resultado |
 | --- | --- |
-| `./infra/incus/proxy random` | Instala as três rotas e varia o destino e o intervalo entre trocas (20 a 40 s). |
+| `./infra/incus/proxy random` | Usa as três variantes assinadas e varia o destino e o intervalo entre trocas (20 a 40 s). |
 | `./infra/incus/proxy round-robin` | Percorre as três rotas saudáveis de 30 em 30 s. |
 | `./infra/incus/proxy static` ou `./infra/incus/proxy flask` | Mantém o Flask fixo. |
-| `./infra/incus/proxy go` | Compila o Analytics em Go e seleciona-o no proxy. |
-| `./infra/incus/proxy rust` | Compila o Analytics em Rust e seleciona-o no proxy. |
-| `./infra/incus/proxy direto` | Encaminha diretamente para o Flask e reduz o proxy a zero réplicas. |
-| `./infra/incus/verificar` | Verifica o código instalado, a rota, o cliente, o Prometheus e o Wazuh. |
-| `./infra/incus/integrar` | Atualiza Flask, cliente, regras de alerta e proxy. Volta a selecionar o Flask. |
+| `./infra/incus/proxy go` | Seleciona a versão assinada de Go. |
+| `./infra/incus/proxy rust` | Seleciona a versão assinada de Rust. |
+| `./infra/incus/verificar` | Verifica o cliente, as quatro imagens, a rota, o Prometheus e o Wazuh. |
+| `./infra/incus/integrar` | Atualiza o cliente e as regras de alerta. Verifica as versões assinadas. |
+| `./supply-chain/release check` | Atualiza as duas tabelas no Grafana e testa as rejeições. |
 
-O comando de seleção usa Docker, Go e os [manifestos do K3s](../k8s/). Para Rust e para os modos automáticos, executa primeiro `rustup target add x86_64-unknown-linux-musl` no Ubuntu x86-64. O primeiro build obtém as dependências fixadas em `Cargo.lock`. Os ficheiros YAML contêm campos que o comando preenche com a imagem instalada e as definições do laboratório.
-
-As trocas por temporizador ou por falha ocorrem dentro do proxy. Durante uma atualização do deployment, as réplicas novas têm de permanecer prontas durante cinco segundos. As antigas continuam a servir durante quatro segundos antes da paragem. Se o pod mudar, volta a abrir o comando de registos.
+O comando de seleção usa apenas as [imagens verificadas](../../supply-chain/README.md). O Service `ssle-proxy/mtd` expõe a porta `30503` e o cliente continua a usar `analytics:5003` através de DNS. A mudança de modo prepara a nova configuração antes de mover o seletor do Service. A anterior fica com zero réplicas após quatro segundos. As rotações agendadas acontecem dentro do processo, sem criar pods.
 
 ## 4. Monitorização e paragem
 
@@ -73,5 +71,7 @@ As trocas por temporizador ou por falha ocorrem dentro do proxy. Durante uma atu
 
 ```bash
 incus --project ssle-p1 stop k3s-node1 --timeout 150
+incus --project ssle-p1 stop k3s-security --timeout 150
 incus --project ssle-p1 stop k3s-master --timeout 150
+incus --project ssle-p1 stop oci-registry --timeout 150
 ```

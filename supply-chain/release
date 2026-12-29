@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Publicar uma versão ou repetir as verificações do laboratório."""
+import argparse
+import fcntl
+import subprocess as sp
+import sys
+from pathlib import Path
+
+src = Path(__file__).resolve().parent / "src"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(src))
+from lab import LOCAL, NAMES, ref
+from deploy import check_live, check_tests, stage
+
+
+def publish(label):
+    path = LOCAL / (label + ".ref")
+    old = path.read_bytes() if path.exists() else None
+    try:
+        print("A preparar", label, flush=True)
+        sp.run([src/"build", label], stdout=sp.DEVNULL, check=True)
+        if old and old.decode().strip() == ref(label):
+            print("Imagem sem alterações. A verificar a versão existente.")
+        else:
+            sp.run([sys.executable, "-B", src/"sign", label], check=True)
+        stage(label)
+        if label != "proxy":
+            stage("proxy")
+    except (Exception, KeyboardInterrupt):
+        if old:
+            path.write_bytes(old)
+        else:
+            path.unlink(missing_ok=True)
+        raise
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("component", choices=(*NAMES, "check", "verify", "mode"))
+parser.add_argument("selection", nargs="?", choices=("random","round-robin","static",*NAMES[:-1]))
+args = parser.parse_args()
+if (args.component == "mode") != bool(args.selection):
+    parser.error("Indica o modo apenas com o comando mode")
+if not LOCAL.is_dir():
+    sys.exit("Prepara o laboratório conforme supply-chain/README.md.")
+with (LOCAL/"release.lock").open("a") as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("Já existe uma publicação em curso.")
+    try:
+        if args.component == "mode":
+            stage("proxy", "flask" if args.selection == "static" else args.selection)
+        elif args.component in NAMES:
+            publish(args.component)
+        check_live()
+        if args.component == "check":
+            check_tests()
+    except sp.CalledProcessError as err:
+        sys.exit((err.stderr or "Operação cancelada. Sem promoção.")[:1000])
+    except (RuntimeError, ValueError, OSError, sp.TimeoutExpired) as err:
+        sys.exit(str(err))

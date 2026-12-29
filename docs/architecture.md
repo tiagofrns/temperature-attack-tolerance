@@ -4,11 +4,11 @@ O cliente pede `GET /average`. O proxy envia o pedido a **uma** das três implem
 
 ```mermaid
 flowchart LR
-    Client["Cliente"] --> Entry["analytics:5003<br/>NodePort 30503"]
+    Client["Cliente"] -->|"analytics:5003"| Entry["ssle-proxy/mtd<br/>NodePort 30503"]
     Entry --> Proxy["Proxy Go"]
-    Proxy --> Flask["analytics-flask · Python"]
-    Proxy --> Go["analytics-go · Go"]
-    Proxy --> Rust["analytics-rust · Rust"]
+    Proxy --> Flask["Flask · Python"]
+    Proxy --> Go["Go"]
+    Proxy --> Rust["Rust"]
     Flask -->|"/stats"| Storage["Storage · SQLite"]
     Go -->|"/stats"| Storage
     Rust -->|"/stats"| Storage
@@ -59,6 +59,12 @@ Cada implementação consulta `GET /stats` no mesmo Storage. Divide `sum_tempera
 
 Com a proteção do Wazuh ativa, cada processo usa a sua última média válida durante 5 s. Se a atualização falhar ou estiver em curso, aceita uma média com até 10 s. As três variantes leem o mesmo ficheiro de proteção em modo de leitura no nó K3s. Cada uma tem a sua cache e o seu limite por IP. Uma troca pode, por isso, mudar o saldo disponível. Os clientes atrás do mesmo proxy partilham esse limite. A proteção só aceita autorizações de duração máxima de 60 s.
 
-O proxy gera `X-Request-ID` e devolve `X-MTD-Backend` com o nome do destino. Go e Rust também identificam a implementação no cabeçalho `X-Analytics-Implementation`. O proxy valida esse cabeçalho e aceita a sua ausência apenas no Flask original. As duas variantes novas propagam o ID ao Storage. A imagem registada no K3s é observada na instalação. O Compose regista a etiqueta. A validação de assinaturas continua pendente.
+O proxy gera `X-Request-ID` e devolve `X-MTD-Backend` com o nome do destino. Go e Rust também identificam a implementação no cabeçalho `X-Analytics-Implementation`. O proxy valida esse cabeçalho e aceita a sua ausência apenas no Flask original. As duas variantes novas propagam o ID ao Storage. A imagem registada no K3s é observada na instalação. O Compose regista a etiqueta.
+
+## Atualizações verificadas
+
+A [cadeia de fornecimento](../supply-chain/README.md) protege o único proxy em serviço. O nome interno `analytics` no namespace `ssle` é um alias DNS para `mtd.ssle-proxy.svc.cluster.local`. A porta externa `30503` pertence ao mesmo Service. O Grafana consulta `/mtd` e o Prometheus recolhe `/metrics` nessa porta. A API do K3s consulta o Policy Controller no nó `k3s-security` durante a admissão. A chave de Analytics autoriza as três implementações e a de infraestrutura autoriza o proxy. O namespace original `ssle` fica fora destas políticas.
+
+Após a admissão, o processo de publicação compara duas respostas sem cache com leituras estáveis do Storage. Cada versão de Analytics validada recebe um serviço interno. Cada configuração do proxy aponta para as versões aprovadas. Durante uma atualização, a candidata arranca em paralelo com o proxy em serviço. Só depois de validar o proxy é que a publicação muda o seletor de `ssle-proxy/mtd`. Os pedidos HTTP normais não passam pelo Cosign.
 
 [Operar o laboratório](../infra/incus/README.md) · [Trabalho por fazer](../TODO.md)

@@ -1,0 +1,48 @@
+#!/bin/bash
+# Build and publish candidates only. No signing key is mounted here.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$PWD/../infra/incus/bin:$PATH"
+builder() { incus exec build-server -- "$@"; }
+[[ $(incus config get build-server user.ssle) == supply-chain ]]
+if [[ $(incus list '^build-server$' -f csv -c s) == STOPPED ]]; then incus start build-server; fi
+trap 'incus stop build-server --timeout 60' EXIT
+for i in {1..30}; do
+ if builder ip -4 -o a show eth0 2>/dev/null | grep -q "10.171.72.92/"; then break; fi
+ sleep 1
+done
+builder ip -4 -o a show eth0 | grep -q "10.171.72.92/"
+[[ $# -gt 0 ]] || set -- go proxy flask rust
+for label; do
+ case "$label" in
+  go|rust|flask|proxy) name=$label; scenario=release;;
+  go-unsigned|go-untrusted|go-wrong|proxy-cross) name=${label%-*}; scenario=${label#*-};;
+  *) echo "Invalid build target: $label" >&2; exit 2;;
+ esac
+ repo=10.171.72.91:5050/ssle/$name
+ d=$(builder mktemp -d /var/tmp/ssle.XXXXXXXX)
+ tar -C .. --exclude=target --exclude=__pycache__ -cf - apps/analytics apps/proxy monitoring/resource_exporter.py supply-chain/src/image.py |
+   builder tar -C "$d" --no-same-owner -xf -
+ builder bash -se -- "$d" "$name" "$scenario" "$repo" <<'BUILD' | tee ".local/$label.log"
+set -euo pipefail
+cd "$1"
+export GOMAXPROCS=2 CGO_ENABLED=0
+case "$2" in
+ go|proxy)
+  dir=apps/analytics/go
+  if [[ $2 == proxy ]]; then dir=apps/proxy; fi
+  if [[ $3 == wrong ]]; then
+   # Only this disposable SC-05 worktree has the 95 °C reference fault.
+   sed -i '/body = result$/i\            fixture := 95.0; result.Value = \&fixture' "$dir/main.go"
+  fi
+  (cd "$dir"; go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$1/binary" .);;
+ rust)
+  export PATH="/opt/rust/bin:$PATH" CARGO_TARGET_DIR=/opt/target
+  (cd apps/analytics/rust; cargo --config 'source.crates-io.replace-with="vendored"' --config 'source.vendored.directory="/opt/vendor"' build --offline --locked --release -j 2 --target x86_64-unknown-linux-musl)
+  cp /opt/target/x86_64-unknown-linux-musl/release/analytics-rust binary;;
+esac
+python3 supply-chain/src/image.py "$2" "$3" "$4"
+BUILD
+ tail -1 ".local/$label.log" > ".local/$label.ref"
+ builder python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$d"
+done

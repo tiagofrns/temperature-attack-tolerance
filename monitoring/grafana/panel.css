@@ -51,3 +51,12 @@
   .ssle-route .tabs button {height:36px}
   .ssle-route .time {margin:0}
 }
+.ssle-route .supply table {width:100%;min-width:800px;border-collapse:collapse;table-layout:fixed;font-size:14px}
+.ssle-route .supply caption {caption-side:top;text-align:left;color:var(--ink);font-weight:600;font-size:16px;padding:13px 10px 7px}
+.ssle-route .supply th,.ssle-route .supply td {text-align:left;padding:5px 10px;line-height:20px;border:0;border-bottom:1px solid #e1e4e8}
+.ssle-route .supply thead th {background:#f4f5f6;font-weight:600}
+.ssle-route .supply th:first-child {width:26%}
+.ssle-route .supply th:last-child {width:22%}
+.ssle-route .supply tbody th {font-weight:400;background:white}
+.ssle-route .supply .ok {color:#176442;font-weight:600}
+.ssle-route .supply td:last-child {color:var(--dim)}

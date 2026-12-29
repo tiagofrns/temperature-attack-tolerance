@@ -5,49 +5,19 @@ export PATH="$PWD/bin:$PATH"
 kubectl() { incus exec k3s-master -- k3s kubectl --request-timeout=8s -n ssle "$@"; }
 kubectl get nodes
 kubectl get deployments,pvc
-kubectl get deployment analytics temperature-client -o json | python3 -c '
+kubectl rollout status deployment/temperature-client --timeout=45s
+bin/project2-checksums | kubectl exec -i deployment/temperature-client -- sha256sum --check -
+[[ $(kubectl get service analytics -o jsonpath='{.spec.externalName}') == mtd.ssle-proxy.svc.cluster.local ]]
+protected() { incus exec k3s-master -- k3s kubectl --request-timeout=8s -n ssle-proxy "$@"; }
+[[ $(protected get service mtd -o jsonpath='{.spec.ports[0].nodePort}') == 30503 ]]
+[[ $(protected get pod -l app=ssle-proxy -o json | python3 -c '
 import json,sys
-items = json.load(sys.stdin)["items"]
-images = {o["spec"]["template"]["spec"]["containers"][0]["image"] for o in items}
-if len(images) != 1 or not next(iter(images)).startswith("docker.io/library/ssle-proj2:"):
-    sys.exit("As imagens divergem do projeto 2. Executa ./infra/incus/integrar na raiz de proj2.")
-if not all(o["status"].get("readyReplicas") and o["status"].get("updatedReplicas") for o in items):
-    sys.exit("O Analytics e o cliente ainda não estão prontos.")
-print("Imagem do projeto 2", next(iter(images)))'
-for service in analytics temperature-client; do
- echo "A verificar os ficheiros de $service"
- if ! bin/project2-checksums | kubectl exec -i "deployment/$service" -- sha256sum --check -; then
-  echo "Não foi possível confirmar o código de $service. Confere o pod e usa ./infra/incus/integrar se o código mudou." >&2
-  exit 1
- fi
-done
-target=$(kubectl get service analytics -o jsonpath='{.spec.selector.app}')
+print(sum(not p["metadata"].get("deletionTimestamp") for p in json.load(sys.stdin)["items"]))') == 1 ]]
+../../supply-chain/release verify
 headers=$(curl --noproxy '*' -fsS -m 5 -D - -o /dev/null http://10.171.72.74:30503/healthz)
-case "$target" in
- mtd-proxy)
-  mode=$(kubectl get deployment mtd-proxy -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="MTD_MODE")].value}')
-  backend=$(awk 'tolower($1)=="x-mtd-backend:" {gsub("\r","",$2);print $2}' <<<"$headers")
-  case "$mode" in
-   static)
-    fixed=$(kubectl get deployment mtd-proxy -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="ANALYTICS_BACKEND")].value}')
-    [[ $fixed == "$backend" ]] || { echo "Destino fixo inesperado"; exit 1; };;
-   random|round-robin) ;;
-   *) echo "Modo de rotação desconhecido"; exit 1;;
-  esac
-  grep -iq "^X-MTD-Mode: $mode" <<<"$headers" || { echo "Modo inesperado"; exit 1; }
-  case "$backend" in
-   go|rust) kubectl rollout status "deployment/analytics-$backend" --timeout=6s;;
-   flask) ;;
-   *) echo "Backend desconhecido"; exit 1;;
-  esac
-  grep -Eiq '^X-Request-ID: [a-f0-9]{32}' <<<"$headers" || { echo "Pedido sem ID"; exit 1; }
-  kubectl rollout status deployment/mtd-proxy --timeout=6s
-  echo "Rota ativa via proxy Go ($mode) → $backend";;
- analytics)
-  if grep -iq '^X-MTD-Backend:' <<<"$headers"; then echo "Rota direta inconsistente"; exit 1; fi
-  echo "Rota ativa direta → Flask";;
- *) echo "Rota desconhecida $target"; exit 1;;
-esac
+grep -Eiq '^X-MTD-Mode: (static|random|round-robin)[[:space:]]*$' <<<"$headers"
+grep -Eiq '^X-MTD-Backend: (flask|go|rust)[[:space:]]*$' <<<"$headers"
+grep -Ei '^X-MTD-(Mode|Backend):' <<<"$headers"
 curl --noproxy '*' -fsS --max-time 8 http://10.171.72.74:30503/average
 incus exec prometheus-container -- systemctl is-active prometheus prometheus-alertmanager alert_bridge
 python3 ../../monitoring/check.py --incus --wait 60

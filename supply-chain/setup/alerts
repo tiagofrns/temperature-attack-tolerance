@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$PWD/../infra/incus/bin:$PATH"
+incus exec wazuh-container -- sh -ec '
+ file=/var/ossec/etc/rules/ssle-supply-chain.xml
+ tmp=$(mktemp)
+ trap "unlink $tmp" EXIT
+ cat >"$tmp"
+ if cmp -s "$tmp" "$file"; then exit 0; fi
+ if grep -q "id=\"100291\"" /var/ossec/etc/rules/*.xml; then echo "Rule ID in use"; exit 1; fi
+ install -o root -g wazuh -m 640 "$tmp" "$file"
+ if ! /var/ossec/bin/wazuh-analysisd -t; then unlink "$file"; exit 1; fi
+ systemctl restart wazuh-manager
+ systemctl is-active wazuh-manager' < setup/wazuh.xml

@@ -16,7 +16,9 @@ const esc = s => String(s ?? '—').replace(/[&<>"']/g, c =>
 const clock = t => new Date(t).toLocaleTimeString('en-GB', {hour12:false});
 const precise = t => clock(t) + '.' + String(t % 1000).padStart(3,'0');
 const number = v => typeof v === 'number' ? v.toFixed(2) : '—';
-const image = v => esc(v?.image?.replace(/^docker\.io\/library\//,'') || '—');
+const image = v => v?.image?.startsWith('10.171.72.91:5050/ssle/')
+  ? esc(v.image.split('/').pop()+' · '+v.imageID?.replace('sha256:','').slice(0,12))
+  : esc(v?.image?.replace(/^docker\.io\/library\//,'') || '—');
 const read = k => sessionStorage.getItem('ssle.route.'+k);
 const save = (k,v) => sessionStorage.setItem('ssle.route.'+k,v);
 const recent = requests[0];
@@ -42,8 +44,8 @@ function diagram(e, faded) {
   line('M171 110H279',279,110,!!e);
   labels.forEach((key,i) => {
     const y = 38 + i*72, v = variants[key], used = b===key;
-    const detail = !v ? 'Not configured' : !used && !v.healthy ? 'Unavailable' : v.target;
-    node(690,y,226,names[key],detail,used,v?.image);
+    const detail = !v ? 'Not configured' : !used && !v.healthy ? 'Unavailable' : v.target.replace(/\.ssle-analytics\.svc\.cluster\.local/, '');
+    node(690,y,226,names[key],detail,used,[v?.target,v?.image,v?.imageID].filter(Boolean).join('\n'));
     line(`M448 110H510V${y}H574`,574,y,used);
     line(`M803 ${y}H863V110H926`,926,110,used && hit);
   });
@@ -64,8 +66,57 @@ function rows(rotations, selected) {
     <span>${number(r.ms)}</span><span>${number(r.value)}</span></button>`).join('');
 }
 
+// Treat security tests as assertions. Only the verifier knows why admission failed.
+async function releaseRows(list) {
+  const tests = {
+    'go-unsigned':'Unsigned image', 'go-untrusted':'Untrusted signer',
+    'proxy-cross':'Wrong signing authority', 'go-wrong':'Incorrect temperature (95 °C)'
+  };
+  const deployments = {proxy:'MTD proxy', flask:'Flask', go:'Go', rust:'Rust'};
+  const date = t => new Date(t*1000).toLocaleString('en-GB');
+  const cell = (text, tone='') => `<td class="${tone}">${esc(text)}</td>`;
+  function table(title, columns, items, renderRow) {
+    return `<table><caption>${title}</caption>
+      <thead><tr>${columns.map(c=>`<th scope="col">${c}</th>`).join('')}</tr></thead>
+      <tbody>${Object.entries(items).map(([id,name])=>
+        `<tr><th scope="row">${esc(name)}</th>${renderRow(id)}</tr>`).join('')}</tbody></table>`;
+  }
+  try {
+    const query = encodeURIComponent('ssle_release_timestamp_seconds{job="ssle_release"}');
+    const response = await fetch('/api/datasources/proxy/uid/ssle-prom/api/v1/query?query='+query);
+    const {data} = await response.json();
+    if (!response.ok || !Array.isArray(data?.result)) throw new Error();
+    const latest = new Map();
+    for (const {metric:m,value} of data.result) {
+      const key = m.kind+'/'+m.component;
+      const t = Number(value[1]);
+      if (Number.isFinite(t) && t > (latest.get(key)?.t || 0)) latest.set(key,{...m,t});
+    }
+    const missing = '<td colspan="4">No check recorded</td>';
+    list.innerHTML = table('Deployed images', ['Component','Signature','Functional check','Status','Last check'], deployments, id=>{
+      const m = latest.get('deployment/'+id);
+      if (!m) return missing;
+      const valid = m.result==='Passed' && m.decision==='Running';
+      const wrong = m.reason==='Wrong mean';
+      const signature = valid || wrong ? 'Valid' : m.decision==='Rejected' ? 'Invalid' : 'Unknown';
+      return cell(signature)+cell(valid ? 'Passed' : wrong ? 'Failed' : 'Unconfirmed')+
+        cell(valid ? 'Running' : m.reason,valid?'ok':'warn')+cell(date(m.t));
+    }) + table('Security tests', ['Scenario','Expected','Observed','Result','Last check'], tests, id=>{
+      const m = latest.get('test/'+id);
+      if (!m) return missing;
+      const passed = m.result==='Passed' && m.decision==='Rejected';
+      return cell('Reject')+`<td title="${esc(m.reason)}">${esc(m.decision)}</td>`+
+        cell(passed ? 'Passed' : 'Failed', passed?'ok':'warn')+cell(date(m.t));
+    });
+    list.scrollTop = Number(read('scroll'));
+  } catch {
+    list.textContent = 'Release checks unavailable from Prometheus.';
+  }
+}
+
 function render() {
   const selected = read('id'), rotations = read('tab')==='changes';
+  const supply = read('tab')==='supply';
   const e = selected ? requests.find(r=>r.id===selected) : recent;
   const stale = Date.now()-at > 7500;
   const idle = !recent || Date.now()-recent.at > 10000;
@@ -78,27 +129,29 @@ function render() {
   root.innerHTML = `
     <div class="topline">
       <strong>${stale ? 'Last known image' : 'Active image'}</strong>
-      <button class="image" aria-expanded="${!!read('details')}" title="${esc(v?.image)}&#10;${esc(v?.imageID)}">${names[active]} · ${image(v)}</button>
+      <button class="image" aria-expanded="${!!read('details')}" title="${esc(v?.image)}&#10;${esc(v?.imageID)}">${v?.imageID?.startsWith('sha256:') ? names[active]+' · '+esc(v.imageID.slice(7,19)) : image(v)}</button>
       <span class="time ${stale?'warn':''}">${stale?'No updates since':'Updated at'} ${clock(at)}</span>
     </div>
     ${read('details') ? `<div class="full-id">${esc(v?.image)}<br>${esc(v?.imageID)}</div>` : ''}
-    <div class="drawing">${diagram(e, !selected && (stale || idle))}</div>
+    ${supply ? '' : `<div class="drawing">${diagram(e, !selected && (stale || idle))}</div>`}
     <div class="tabs">
-      <button data-tab="requests" aria-pressed="${!rotations}">Requests</button>
+      <button data-tab="requests" aria-pressed="${!rotations && !supply}">Requests</button>
       <button data-tab="changes" aria-pressed="${rotations}">Rotations</button>
-      <span>${rotations ? `Responses from the last ${requests.length} ${requests.length === 1 ? 'request' : 'requests'} · `+counts.join(' · ') : title}</span>
+      <button data-tab="supply" aria-pressed="${supply}">Supply chain</button>
+      <span>${supply ? 'Status at last check · Prometheus' : rotations ? `Responses from the last ${requests.length} ${requests.length === 1 ? 'request' : 'requests'} · `+counts.join(' · ') : title}</span>
       ${selected ? '<button class="resume">Back to live</button>' : ''}
     </div>
-    <div class="sheet ${rotations?'rotations':'requests'}">
-      <div class="record heading">${columns.map(c=>`<span>${c}</span>`).join('')}</div>
-      <div class="records">${rows(rotations,selected)}</div>
+    <div class="sheet ${supply?'supply':rotations?'rotations':'requests'}">
+      ${supply ? '' : `<div class="record heading">${columns.map(c=>`<span>${c}</span>`).join('')}</div>`}
+      <div class="records">${supply ? '' : rows(rotations,selected)}</div>
     </div>`;
   const list = root.querySelector('.records');
+  if (supply) releaseRows(list);
   const index = requests.findIndex(r=>r.id===read('anchor'));
   const height = list.firstElementChild?.offsetHeight || 1;
   list.scrollTop = rotations ? Number(read('scroll')) : Math.max(0,index)*height;
   list.onscroll = () => {
-    if (rotations) save('scroll',list.scrollTop);
+    if (rotations || supply) save('scroll',list.scrollTop);
     else save('anchor',list.scrollTop>=height ? requests[Math.floor(list.scrollTop/height)]?.id || '' : '');
   };
   root.onclick = ev => {

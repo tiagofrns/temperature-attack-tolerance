@@ -1,0 +1,8 @@
+<group name="ssle_supply_chain,">
+  <rule id="100291" level="8">
+    <decoded_as>json</decoded_as>
+    <field name="integration">^ssle_release$</field>
+    <field name="decision">^Rejected$</field>
+    <description>SSLE rejected $(component) update. Reason $(reason). Manifest $(digest).</description>
+  </rule>
+</group>

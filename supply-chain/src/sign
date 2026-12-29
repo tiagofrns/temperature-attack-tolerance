@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Approve one exact digest at a time. Never sign a mutable tag."""
+import argparse
+import subprocess as sp
+import sys
+import time
+from lab import INCUS, LOCAL, NAMES, node, ref, run
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("candidate", choices=NAMES + ("go-untrusted","go-wrong","proxy-cross"))
+args = parser.parse_args()
+label = args.candidate
+reference = ref(label)
+digest = reference.split("@")[1]
+role = {"proxy":"infrastructure","go-untrusted":"test","proxy-cross":"analytics"}.get(label,"analytics")
+print(label, "·", role, "·", digest[7:19], flush=True)
+if label not in NAMES:
+    print("Isolated test only. Ineligible for promotion.")
+print("Aprovar esta versão de " + label + "? [s/N] ", end="", flush=True)
+if sys.stdin.readline().strip().lower() not in ("y", "yes", "s", "sim"):
+    sys.exit("Versão não aprovada")
+host = "signing-server"
+if run(INCUS,"config","get",host,"user.ssle") != "supply-chain":
+    sys.exit("Unmanaged instance")
+if run(INCUS,"list","^signing-server$","-f","csv","-c","s") != "STOPPED":
+    sys.exit("Signing instance is already in use")
+run(INCUS,"start",host)
+try:
+    for _ in range(25):
+        if "10.171.72.93/" in node(host,"ip","-4","-o","a","show","eth0"):
+            break
+        time.sleep(1)
+    else:
+        sys.exit("Signing network unavailable")
+    if role == "test":
+        node(host, "sh", "-ec", """
+          umask 077; cd /etc/ssle
+          if ! test -s test.key; then
+            openssl rand -hex 32 >test.pass
+            COSIGN_PASSWORD=$(cat test.pass) cosign generate-key-pair --output-key-prefix test
+          fi""")
+    elif node(host,"cat","/etc/ssle/"+role+".pub") != (LOCAL/(role+".pub")).read_text().strip():
+        sys.exit("Public key changed, refusing to sign")
+    # Local public-key trust, no external transparency service or keyless TUF.
+    # Policy Controller 0.13 expects legacy OCI signature objects by default.
+    print(node(host,"sh","-ec", """
+      cd /etc/ssle
+      COSIGN_PASSWORD=$(cat "$1.pass") cosign sign --key "$1.key" --registry-cacert registry.crt \
+        --use-signing-config=false --new-bundle-format=false --tlog-upload=false \
+        --registry-referrers-mode=legacy --yes "$2"
+      ""","sign",role,reference))
+except sp.CalledProcessError as err:
+    sys.exit(err.stderr[-900:])
+finally:
+    run(INCUS,"stop",host,"--timeout","45")
+print("Assinada", label)

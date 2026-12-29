@@ -46,21 +46,24 @@ health() {
 case "${1:-estado}" in
  estado) health;;
  integrar) ./integrar;;
- proxy) ./proxy "${2:-flask}";;
- direto) ./proxy direto;;
+ proxy) ./proxy "${2:-random}";;
  verificar) ./verificar;;
  app)
+  start oci-registry 256
   start k3s-master 1536
+  start k3s-security 768
   start k3s-node1 896
-  incus exec k3s-master -- k3s kubectl wait --for=condition=Ready node/k3s-master node/k3s-node1 --timeout=120s
-  incus exec k3s-master -- k3s kubectl -n ssle wait --for=condition=Available deployment --all --timeout=300s
+  incus exec k3s-master -- k3s kubectl wait --for=condition=Ready node/k3s-master node/k3s-node1 node/k3s-security --timeout=120s
+  incus exec k3s-master -- k3s kubectl -n cosign-system rollout status deploy/policy-controller-webhook --timeout=180s
+  incus exec k3s-master -- k3s kubectl -n ssle rollout status deploy/temperature-client --timeout=180s
+  ../../supply-chain/release verify
   ;;
  monitor) start prometheus-container 640;;
  wazuh) start wazuh-container 3072;;
  dns) start dns-server-container 384;;
  correio) start mail-container 896;;
  parar)
-  for c in smtp-client dns-fake-site dns-server-container mail-container docker prometheus-container k3s-node1 k3s-master wazuh-container; do stop "$c"; done
+  for c in smtp-client dns-fake-site dns-server-container mail-container docker prometheus-container k3s-node1 k3s-security k3s-master oci-registry wazuh-container; do stop "$c"; done
   ;;
- *) echo "Usa ./lab {estado|integrar|proxy|direto|verificar|app|monitor|wazuh|dns|correio|parar}"; exit 2;;
+ *) echo "Usa ./lab {estado|integrar|proxy|verificar|app|monitor|wazuh|dns|correio|parar}"; exit 2;;
 esac

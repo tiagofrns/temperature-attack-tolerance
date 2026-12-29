@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p -m 700 .local
+cd .local
+fetch() {
+ if ! echo "$2  $1" | sha256sum --status -c - 2>/dev/null; then
+  curl -fsSL --retry 3 "$3" -o "$1"
+ fi
+ echo "$2  $1" | sha256sum -c -
+}
+fetch policy.tgz 71ecc9f1168dd7ad04b2f7456c2d492b5ca3e09a31883bb71f6369213ceeb814 https://github.com/sigstore/helm-charts/releases/download/policy-controller-0.10.8/policy-controller-0.10.8.tgz
+fetch helm.tgz 759c656fbd9c11e6a47784ecbeac6ad1eb16a9e76d202e51163ab78504848862 https://get.helm.sh/helm-v3.19.4-linux-amd64.tar.gz
+fetch cosign 51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64
+tar xzf helm.tgz linux-amd64/helm
+chmod 755 cosign

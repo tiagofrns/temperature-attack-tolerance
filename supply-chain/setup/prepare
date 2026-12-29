@@ -1,0 +1,50 @@
+#!/bin/bash
+# Called once with the four project instances up. Credentials travel only over Incus.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$PWD/../infra/incus/bin:$PATH"
+umask 077
+for name in build-server signing-server oci-registry; do
+ [[ $(incus config get "$name" user.ssle) == supply-chain ]]
+done
+incus exec oci-registry -- cat /etc/ssle/registry.crt >.local/registry.crt
+for name in build-server signing-server; do
+ incus exec "$name" -- install -d -m 700 /root/.docker /etc/ssle
+ account=publisher
+ if [[ $name == signing-server ]]; then account=signer; fi
+ incus exec oci-registry -- cat /etc/ssle/"$account".json |
+   incus exec "$name" -- sh -c 'umask 077; cat >/root/.docker/config.json'
+ incus exec "$name" -- sh -c 'cat >/etc/ssle/registry.crt' <.local/registry.crt
+done
+incus file push .local/cosign signing-server/usr/local/bin/cosign
+incus exec signing-server -- bash -se <<'SIGN'
+umask 077
+cd /etc/ssle
+chown root:root /usr/local/bin/cosign
+chmod 755 /usr/local/bin/cosign
+for role in analytics infrastructure; do
+ if [[ ! -e $role.key && ! -e $role.pub ]]; then
+  openssl rand -hex 32 > "$role.pass"
+  COSIGN_PASSWORD=$(cat "$role.pass") cosign generate-key-pair --output-key-prefix "$role"
+ fi
+ test -s "$role.key" && test -s "$role.pub" && test -s "$role.pass"
+done
+SIGN
+for role in analytics infrastructure; do
+ incus exec signing-server -- cat "/etc/ssle/$role.pub" > ".local/$role.pub"
+done
+incus stop signing-server --timeout 45
+if ! incus exec build-server -- test -e /opt/rust/bin/rustc; then
+ incus exec build-server -- install -d /opt/rust
+ tar -C "$(rustc --print sysroot)" --exclude='lib/rustlib/x86_64-pc-windows-gnu' -cf - bin/rustc bin/cargo lib |
+   incus exec build-server -- tar -C /opt/rust --no-same-owner -xf -
+fi
+if ! incus exec build-server -- test -e /opt/python/index.json; then
+ base=python@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7
+ docker image inspect "$base" >/dev/null 2>&1 || docker pull "$base"
+ docker save "$base" | incus exec build-server -- sh -ec 'cat >/tmp/python.tar; skopeo copy docker-archive:/tmp/python.tar oci:/opt/python:base; unlink /tmp/python.tar'
+fi
+(cd ../apps/analytics/rust && cargo vendor --locked ../../../supply-chain/.local/vendor >/dev/null)
+python3 -m pip download --only-binary=:all: --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --platform manylinux_2_17_x86_64 --python-version 3.13 --implementation cp --abi cp313 --no-deps -r ../apps/requirements.txt -d .local/wheels
+tar -C .local -cf - vendor wheels | incus exec build-server -- tar -C /opt --no-same-owner -xf -
+incus exec build-server -- /opt/rust/bin/rustc -V

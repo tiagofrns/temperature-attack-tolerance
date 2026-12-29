@@ -15,6 +15,12 @@ Cliente ──→ Proxy Go ─────┼─ Go ────┼──→ Sto
 
 Com o proxy do K3s ativo, executa `./monitoring/grafana/start` e abre o [diagrama em direto](http://127.0.0.1:3000/d/ssle-mtd/ssle-mtd-request-flow?kiosk&theme=light). Seleciona uma linha em **Requests** para rever o percurso. O topo continua a mostrar a imagem ativa. Em **Rotations** consulta a hora e o motivo de cada troca. Os gráficos do Prometheus mostram o histórico da rota e a latência do cliente. [Funcionamento e limites](monitoring/README.md#grafana-no-ubuntu).
 
+## Verificar as atualizações
+
+Executa `./supply-chain/release check` e abre **Supply chain** no Grafana. **Deployed images** mostra as quatro imagens à data da última verificação. Em **Security tests**, uma rejeição pelo motivo esperado dá `Passed`. Para atualizar só as imagens em execução, usa `./supply-chain/release verify`. O cliente, o diagrama e o Prometheus usam o mesmo [proxy assinado](http://10.171.72.74:30503/average).
+
+Para publicar uma alteração, usa `./supply-chain/release go`. Podes trocar `go` por `flask`, `rust` ou `proxy`. [Como funciona a aprovação](supply-chain/README.md).
+
 ## Ver o proxy do laboratório
 
 No Ubuntu, consulta a [média no K3s](http://10.171.72.74:30503/average) ou usa o terminal para ver também os cabeçalhos.
@@ -26,7 +32,7 @@ curl -i --noproxy '*' http://10.171.72.74:30503/average
 `X-MTD-Mode` indica o modo e `X-MTD-Backend` identifica a variante. Procura o valor de `X-Request-ID` nos registos para saber que imagem estava configurada, o estado HTTP e a duração desse pedido.
 
 ```bash
-incus --project ssle-p1 exec k3s-master -- k3s kubectl -n ssle logs -f deployment/mtd-proxy --tail=5
+incus --project ssle-p1 exec k3s-master -- k3s kubectl -n ssle-proxy logs -f -l app=ssle-proxy --tail=5
 ```
 
 ### Selecionar o modo no K3s
@@ -96,8 +102,8 @@ proj2/
 │   └── pipeline/          Sensor, Ingestion e Storage
 ├── infra/
 │   ├── compose/           Variantes locais
-│   ├── incus/             Operações no laboratório do Ubuntu
-│   └── k8s/               Modelos dos manifestos Kubernetes
+│   └── incus/             Operações no laboratório do Ubuntu
+├── supply-chain/          Assinatura, admissão e publicação no K3s
 ├── monitoring/            Cliente, exporters, alertas e configuração
 ├── docs/                  Diagrama e contrato HTTP
 ├── compose.yaml           Ambiente local
@@ -105,7 +111,7 @@ proj2/
 └── TODO.md                Plano de trabalho
 ```
 
-O projeto dá continuidade aos serviços do [projeto 1](https://github.com/tiagofrns/containerized-threat-monitoring). A verificação de assinaturas com Cosign continua pendente.
+O projeto dá continuidade aos serviços do [projeto 1](https://github.com/tiagofrns/containerized-threat-monitoring).
 
 ## Utilização de IA
 

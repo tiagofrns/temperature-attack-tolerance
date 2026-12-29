@@ -1,0 +1,36 @@
+#!/bin/bash
+# Add only the four dedicated instances. Do not repurpose the P1 registry.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$PWD/../infra/incus/bin:$PATH"
+image=${SSLE_BASE_IMAGE:-images:debian/13/amd64}
+create() {
+ local name=$1 ip=10.171.72.$2 memory=$3
+ local -a config=()
+ if ! incus info "$name" >/dev/null 2>&1; then
+  if [[ $name == k3s-security ]]; then config=(-c security.nesting=true); fi
+  incus init "$image" "$name" -c security.idmap.isolated=true -c user.ssle=supply-chain -c limits.memory="$memory" -c boot.autostart=false "${config[@]}"
+ fi
+ [[ $(incus config get "$name" user.ssle) == supply-chain ]] || { echo "Unmanaged instance: $name" >&2; exit 1; }
+ if ! incus config device get "$name" eth0 ipv4.address >/dev/null 2>&1; then
+  incus config device override "$name" eth0 ipv4.address="$ip"
+ fi
+ [[ $(incus config device get "$name" eth0 ipv4.address) == "$ip" ]]
+}
+create oci-registry 91 256MiB
+create build-server 92 2GiB
+create signing-server 93 512MiB
+create k3s-security 94 1GiB
+for name in oci-registry build-server signing-server k3s-security; do
+ if [[ $(incus list "^$name$" -f csv -c s) == STOPPED ]]; then incus start "$name"; fi
+ ip=$(incus config device get "$name" eth0 ipv4.address)
+ if ! incus exec "$name" -- ip -4 -o a show eth0 | grep -q "$ip/"; then
+  {
+   printf '[Match]\nName=eth0\n[Network]\nAddress=%s/24\nDHCP=no\nIPv6AcceptRA=no\nLinkLocalAddressing=no\n' "$ip"
+   if [[ $name == k3s-security ]]; then printf '\n[Route]\nDestination=10.43.0.0/16\nScope=link\n'; fi
+  } | incus file push --uid 0 --gid 0 --mode 0644 - "$name/etc/systemd/network/05-ssle.network"
+  incus exec "$name" -- chown root:root /etc/systemd/network/05-ssle.network
+  incus exec "$name" -- chmod 644 /etc/systemd/network/05-ssle.network
+  incus exec "$name" -- systemctl restart systemd-networkd
+ fi
+done

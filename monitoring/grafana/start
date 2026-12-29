@@ -2,30 +2,18 @@
 # Keep the deployment and the local, read-only Grafana datasource in sync.
 set -euo pipefail
 cd "$(dirname "$0")"
-kubectl() { ../../infra/incus/bin/incus exec k3s-master -- k3s kubectl -n ssle "$@"; }
-[[ $(kubectl get service analytics -o jsonpath='{.spec.selector.app}') == mtd-proxy ]] || {
- echo 'Ativa primeiro o proxy com ./infra/incus/proxy random' >&2
+kubectl() { ../../infra/incus/bin/incus exec k3s-master -- k3s kubectl -n ssle-proxy "$@"; }
+[[ $(kubectl get service mtd -o jsonpath='{.spec.ports[0].nodePort}') == 30503 ]] || {
+ echo 'Ativa primeiro o proxy assinado com ./infra/incus/proxy random' >&2
  exit 1
 }
-if [[ -z $(kubectl get secret mtd-dashboard --ignore-not-found -o name) ]]; then
- python3 -c 'import json,secrets
-print(json.dumps({"apiVersion":"v1","kind":"Secret","metadata":{"name":"mtd-dashboard"},
-                  "stringData":{"token":secrets.token_hex(32)}}))' | kubectl create -f -
-fi
 MTD_DASHBOARD_TOKEN=$(kubectl get secret mtd-dashboard -o jsonpath='{.data.token}' | base64 -d)
 [[ $MTD_DASHBOARD_TOKEN =~ ^[0-9a-f]{64}$ ]] || exit 1
 check() {
  printf 'Authorization: Bearer %s\n' "$MTD_DASHBOARD_TOKEN" |
   curl -H @- --noproxy '*' -fsS --max-time 4 http://10.171.72.74:30503/mtd -o /dev/null
 }
-if ! check 2>/dev/null; then
- mode=$(kubectl get deploy mtd-proxy -o json | python3 -c '
-import json,sys
-env={v["name"]:v.get("value") for v in json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0]["env"]}
-print(env.get("ANALYTICS_BACKEND") or env["MTD_MODE"])')
- ../../infra/incus/proxy "$mode"
- check
-fi
+check
 if [[ ! -e .env ]]; then
  (umask 077; printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env)
 fi

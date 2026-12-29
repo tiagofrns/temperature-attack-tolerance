@@ -6,16 +6,16 @@
 
 O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, validação prática, avaliação da eficácia e da escalabilidade, relatório e vídeo. As tecnologias, as datas intermédias e o plano de ensaios abaixo são escolhas do grupo.
 
-## Estado em 26 de dezembro
+## Estado em 29 de dezembro
 
 | Área | Já funciona | Próximo passo |
 | --- | --- | --- |
 | MTD | `static`, `round-robin` e `random`, sondas e recuperação automática | Medir os pedidos afetados e o tempo de recuperação sob carga |
-| Cadeia de fornecimento | Imagens locais identificadas pelo runtime | Verificar assinaturas com Cosign antes de admitir uma imagem |
+| Cadeia de fornecimento | Um proxy assinado na porta `30503`, quatro imagens verificadas e quatro testes passados | Medir o custo da admissão e testar o regresso à versão anterior |
 | Monitorização | Prometheus, Alertmanager, Wazuh e diagrama MTD no Grafana | Resolver a limitação de disco do Wazuh e medir o desempenho |
 | Desempenho | Referência direta, proxy fixo, trocas manuais e validação funcional da rotação | Comparar os três modos com a mesma carga e os mesmos dados |
 
-**Próximo passo.** Quantificar o efeito de uma falha de uma variante durante a rotação. Preparar depois a admissão de imagens assinadas com Cosign. O proxy já decide entre as variantes saudáveis. Ainda falta verificar a origem das imagens antes da instalação.
+**Próximo passo.** Medir a recuperação sob carga e ensaiar a substituição e o regresso de uma versão assinada na porta `30503`.
 
 [Arranque e registos](README.md) · [Percurso do pedido](docs/architecture.md) · [Comandos do K3s](infra/incus/README.md)
 
@@ -52,7 +52,7 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 - [x] Selecionar manualmente as variantes com `./infra/incus/proxy flask`, `./infra/incus/proxy go` e `./infra/incus/proxy rust`.
 - [x] Implementar os [três modos](apps/proxy/rotation.go). `static` fixa uma variante, `round-robin` percorre Flask → Go → Rust a cada 30 s e `random` escolhe outra variante saudável a cada 20 a 40 s. A troca ocorre dentro do processo Go.
 - [x] Registar as mudanças com origem, destino e motivo. Consultar `X-MTD-Mode` e `X-MTD-Backend` na resposta. Usar `./infra/incus/proxy random` no laboratório e `./infra/incus/proxy round-robin` para uma demonstração de ordem previsível.
-- [x] Configurar as sondas de prontidão nos [manifestos do K3s](infra/k8s/), exigir 5 s de prontidão e esperar 4 s antes de parar a réplica antiga.
+- [x] Configurar as sondas de prontidão no [processo de publicação](supply-chain/src/deploy.py). Exigir 3 s de prontidão no Deployment, validar duas médias e esperar 4 s após a mudança de destino antes de parar o proxy anterior.
 - [x] Implementar [sondas de saúde](apps/proxy/health.go) a cada 2 s e validar a média contra o Storage antes da admissão e periodicamente em serviço. Exigir dois sucessos consecutivos para a entrada ou readmissão.
 - [x] Preservar os pedidos em curso. Perante falha, permitir uma nova tentativa de leitura noutra variante elegível. Respeitar HTTP 429. Devolver HTTP 503 quando não há destino saudável e continuar a procurar uma variante recuperada.
 - [x] Confirmar no Compose a troca automática de Flask para Go ao parar o Flask e a readmissão após o regresso. Parar todas as variantes, observar HTTP 503 e confirmar a recuperação quando uma voltou. Em `static`, confirmar que o proxy esperou pela variante fixa.
@@ -61,17 +61,22 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 
 **Prova a recolher.** Histórico da variante ativa, pedidos concluídos, perdidos ou incorretos durante a troca e tempo até à primeira resposta correta após a falha. Uma rotação agendada, por si só, não demonstra tolerância.
 
-## 3. Falha 2 · Atualização não autorizada · 28 dez.
+## 3. Falha 2 · Atualização não autorizada · 27 a 29 dez.
 
-**Mecanismo escolhido:** verificar as imagens antes de as admitir no conjunto de versões elegíveis para MTD.
+Na raiz de `proj2`, usar `./supply-chain/release check` para repetir os cinco cenários. Para atualizar uma variante, basta `./supply-chain/release go`. [Guia de utilização](supply-chain/README.md).
 
-- [ ] Confirmar se o registry local do K3s serve para publicar as variantes e assinar as imagens aprovadas com Cosign. Separar a chave privada de assinatura da chave pública usada na verificação. Excluir segredos do Git e das imagens.
-- [ ] Resolver a versão candidata para o seu `digest`, verificar a assinatura com a chave de confiança e arrancar exatamente esse `digest`. Registar a decisão antes de alterar a rota.
-- [ ] Testar uma imagem aprovada, uma sem assinatura e outra assinada por uma chave de teste não autorizada. Manter a versão saudável quando a verificação falhar ou estiver indisponível.
-- [ ] Confirmar que uma imagem assinada que falhe o teste funcional também fica fora da rotação. Reintroduzir uma versão corrigida, assinada e validada.
-- [ ] Repetir em laboratório o cenário de 95 °C com uma imagem de teste identificada, primeiro no ambiente de controlo e depois com a verificação ativa. Guardar a decisão, o `digest` e as respostas do cliente.
-
-**Prova a recolher.** Zero pedidos encaminhados para a imagem rejeitada, continuidade medida durante a rejeição e regresso de uma atualização válida à rotação. Uma assinatura válida não garante a correção do código.
+- [x] **Preparação.** Ligar o laboratório existente e separar a construção, o registry privado, a assinatura e o controlador Sigstore. Os servidores de construção e assinatura ficam desligados entre operações.
+- [x] **Admissão.** Limitar a política a `ssle-analytics` e `ssle-proxy`, cada um com a sua chave pública e os seus repositórios. Verificar a assinatura antes da instalação e a média antes de ligar o serviço.
+- [x] **SC-01.** Admitir as quatro imagens aprovadas. Confirmar no K3s que Flask, Go, Rust e o proxy executam as versões assinadas. O proxy assinado serve a porta `30503` em `random`.
+- [x] **SC-02 a SC-04.** Confirmar em dry-run no servidor que o webhook recusa a imagem sem assinatura, a chave desconhecida e o proxy assinado com a chave de Analytics.
+- [x] **SC-05.** Observar 95 °C numa imagem com assinatura válida quando o Storage indica 25,42 °C. Recusar a promoção e reduzir a zero as réplicas de teste. A candidata nunca teve um Service.
+- [x] **Ensaio anterior à migração, 27 dez.** Durante 46,3 s com os quatro controlos negativos, observar 36/36 respostas corretas na porta original e 36/36 na porta protegida. Todas devolveram HTTP 200 e 25,42 °C. A amostra cobre baixa carga. Registos locais em `supply-chain/.local/continuity.jsonl`.
+- [x] **Monitorização.** Confirmar os oito resultados no Grafana via Prometheus e as quatro recusas no ficheiro de alertas do Wazuh, regra `100291`. O bloqueio de criação de índices continua por resolver.
+- [x] **Rota única, 29 dez.** O cliente e as sondas usam o nome DNS `analytics`, que aponta para `mtd.ssle-proxy.svc.cluster.local`. O Grafana e o Prometheus usam o mesmo proxy na porta `30503`. Confirmar a porta `30513` fechada e zero réplicas do proxy antigo e das três variantes antigas.
+- [x] **Rotação com imagens assinadas.** Testar Go fixo, `round-robin` e regresso a `random`. Observar 50/50 respostas HTTP 200 com 25,42 °C a baixa carga. O ensaio verificou a seleção dos modos. A duração em `round-robin` foi inferior a uma volta completa.
+- [x] **Continuidade na rota única.** A 29 de dezembro, durante a verificação das imagens e os quatro controlos negativos, os 13 pedidos de acompanhamento devolveram HTTP 200 e 25,42 °C pelo Rust. O Prometheus confirmou os oito alvos disponíveis e nenhum alerta ativo no final.
+- [x] **Resultados positivos.** Atualizar a hora e o resultado por imagem em `./supply-chain/release verify`. Repetir também os testes negativos em `./supply-chain/release check` e só aceitar a rejeição pelo motivo previsto.
+- [ ] **Promoção e recuperação.** Testar uma segunda versão válida e o regresso à anterior. Confirmar a continuidade sob carga e a recuperação após indisponibilidade do verificador. Medir a duração da admissão separadamente da latência de cada pedido.
 
 ## 4. Grafana · Percurso real do pedido · 29 dez.
 
@@ -84,7 +89,7 @@ O enunciado local `docs/Project2.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, v
 - [x] Selecionar pedidos individuais e consultar a imagem configurada, o estado HTTP, a duração, a média e as últimas rotações. Manter 180 pedidos e 24 mudanças em memória.
 - [x] Comparar 180 pedidos do painel com o JSON do proxy, incluindo transições entre variantes. Conferir os três IDs de imagem com os pods do K3s.
 - [ ] Medir a duração das trocas sob carga e confirmar a leitura do Storage por correlação de eventos.
-- [ ] **Supply chain:** mostrar imagem candidata, versão, digest abreviado, decisão do Cosign, motivo da rejeição e alternativa mantida. Mostrar a verificação no momento da atualização, fora do percurso HTTP.
+- [x] **Supply chain.** Validar no navegador **Deployed images** com quatro imagens verificadas e **Security tests** com quatro resultados `Passed`. A coluna `Observed` mostra `Rejected` quando a defesa bloqueou a candidata. A hora pertence à última verificação de cada linha.
 - [ ] **Desempenho:** alinhar as rotações e rejeições com os gráficos da secção 1. Acrescentar alertas para falta de alternativas saudáveis e rejeição de imagens. Testar a entrega e a resolução no Alertmanager.
 
 **Teste do painel.** Escolher um pedido imediatamente antes e outro depois de uma rotação. Confirmar ambos nos logs. O Prometheus recolhe métricas a cada 5 s no Compose e a cada 15 s no Incus. Pode omitir trocas intermédias. O diagrama deve sinalizar dados ausentes ou antigos.
