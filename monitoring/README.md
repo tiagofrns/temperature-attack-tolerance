@@ -32,7 +32,11 @@ In Incus the scrape interval is 15 seconds. The command `./infra/incus/integrar`
 `AnalyticsWrongAverage`, `ClientStalled`, `ClientRequestFailed` and
 `ClientValidationUnavailable` from [alerts.yml](config/alerts.yml). These are visible
 in [Prometheus](http://10.171.72.21:9090/alerts). The existing Wazuh bridge
-handles only `AnalyticsClientImpact` and `DNSPolicyRejections`.
+handles only `AnalyticsClientImpact` and `DNSPolicyRejections`. The installer
+also updates the two HTTP 429 rules in place, keeping the Incus alert labels
+and the 15-second hold time. The monitoring check verifies that both rules use
+the proxy counter and that every configured backend exports it. A rollback to
+a proxy without this metric leaves these rules without data and fails the check.
 
 ## Alertas no Wazuh
 
@@ -102,6 +106,7 @@ The proxy adds the following series to `/metrics`. Use the JSON `route_change` e
 | Selected policy | `mtd_mode == 1` |
 | Current route | `mtd_backend_active == 1` |
 | Ready implementations | `sum(mtd_backend_healthy)` |
+| Estimated HTTP 429 responses per backend in the last minute | `sum by (backend) (increase(mtd_rate_limit_rejections_total{job="analytics"}[1m]))` |
 | Changes per reason | `sum by (reason) (increase(mtd_route_changes_total[5m]))` |
 
 ## Queries
@@ -114,7 +119,7 @@ quantiles are estimates. Allow enough observations before interpreting them.
 | Outcomes over five minutes | `sum by (outcome) (increase(client_requests_total[5m]))` |
 | Observed and expected mean | `{__name__=~"client_(observed\|expected)_temperature_celsius"}` |
 | Client p95 in seconds | `histogram_quantile(0.95, sum by (le) (rate(client_request_duration_seconds_bucket[5m])))` |
-| Responses per second by status | `sum by (status) (rate(analytics_requests_total[1m]))` |
+| Responses per second by status (fixed backend only) | `sum by (status) (rate(analytics_requests_total[1m]))` |
 | CPU in cores per service | `sum by (service) (rate(container_cpu_usage_seconds_total[1m]))` |
 | Memory in MiB | `container_memory_current_bytes / 1024 / 1024` |
 | Probe health | `service_up` |
@@ -135,6 +140,14 @@ docker compose up -d analytics-flask proxy client
 ```
 
 The final command restores defaults if the shell and `.env` contain no overrides.
-The original `AnalyticsClientImpact` rule requires repeated HTTP 429 responses
-and mean client latency above 100 ms. A separate rule reports rate limiting
-alone. Both route to the local webhook, without activating the protective cache.
+The proxy counts HTTP 429 responses on `/average` against the backend that
+answered the request. It exports every configured backend on each scrape,
+including inactive ones. Direct requests to a pod and internal probes are
+outside this counter. The forwarded `analytics_requests_total` series belongs
+to the current backend and can jump on rotation.
+
+`AnalyticsRateLimitRejections` identifies the backend with a new rejection.
+`AnalyticsClientImpact` sums the increases across backends and also requires
+an estimated five or more rejections in one minute, mean client latency above
+100 ms and the existing client and service checks. Only the latter HTTP 429
+rule is forwarded to Wazuh in Incus. Compose uses a local webhook.

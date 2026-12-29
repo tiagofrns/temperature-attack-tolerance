@@ -19,6 +19,12 @@ import (
 	"time"
 )
 
+// Reserve time for a second read and for returning the result to the 3s client.
+const (
+	averageAttemptTimeout = 1200 * time.Millisecond
+	averageRequestTimeout = 2500 * time.Millisecond
+)
+
 type response struct {
 	http.ResponseWriter
 	status int
@@ -92,13 +98,40 @@ type attempt struct {
 	value    json.RawMessage
 }
 
+// Keep the attempt deadline active while the body is being read, including
+// responses such as 429 that ReverseProxy forwards without buffering.
+type timedBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *timedBody) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
+}
+
+func (a *attempt) send(out *http.Request) (*http.Response, error) {
+	transport := a.pool.client.Transport
+	if out.URL.Path != "/average" {
+		return transport.RoundTrip(out)
+	}
+	ctx, cancel := context.WithTimeout(out.Context(), averageAttemptTimeout)
+	res, err := transport.RoundTrip(out.WithContext(ctx))
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	res.Body = &timedBody{ReadCloser: res.Body, cancel: cancel}
+	return res, nil
+}
+
 func (a *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	for {
 		r := a.selected
 		a.count++
 		out := req.Clone(req.Context())
 		out.URL.Scheme, out.URL.Host, out.Host = r.target.Scheme, r.target.Host, r.target.Host
-		res, err := a.pool.client.Transport.RoundTrip(out)
+		res, err := a.send(out)
 		if err == nil {
 			if !r.matches(res.Header) {
 				res.Body.Close()
@@ -117,7 +150,9 @@ func (a *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 			return res, nil
 		}
 		reason := "transport"
-		if err == nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			reason = "timeout"
+		} else if err == nil {
 			reason = fmt.Sprintf("HTTP %d", res.StatusCode)
 		}
 		a.pool.failed(r, reason)
@@ -236,6 +271,9 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			pr.SetXForwarded()
 		},
 		ModifyResponse: func(res *http.Response) error {
+			if req.URL.Path == "/average" && res.StatusCode == http.StatusTooManyRequests {
+				a.selected.rejections.Add(1)
+			}
 			for _, key := range []string{"X-Request-ID", "X-MTD-Backend", "X-MTD-Mode", "Cache-Control"} {
 				res.Header.Del(key)
 			}
@@ -258,7 +296,11 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		},
 	}
 	out := &response{ResponseWriter: w}
-	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	timeout := 5 * time.Second
+	if req.URL.Path == "/average" {
+		timeout = averageRequestTimeout
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), timeout)
 	defer cancel()
 	proxy.ServeHTTP(out, req.WithContext(ctx))
 	if req.URL.Path == "/average" || out.status >= 500 {

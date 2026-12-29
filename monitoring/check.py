@@ -20,6 +20,23 @@ def query(expression, host="127.0.0.1"):
     return result["data"]["result"]
 
 
+def check_rate_limit(groups, host="127.0.0.1"):
+    counter = "mtd_rate_limit_rejections_total"
+    required = {"AnalyticsRateLimitRejections", "AnalyticsClientImpact"}
+    ready = {r["name"] for g in groups for r in g["rules"]
+             if r["health"] == "ok" and counter in r["query"]}
+    if required - ready:
+        return f"Missing, outdated or unhealthy HTTP 429 rules: {sorted(required - ready)}"
+
+    def routes(metric):
+        return {(s["metric"]["instance"], s["metric"]["backend"])
+                for s in query(metric + '{job="analytics"}', host)}
+
+    expected = routes("mtd_backend_active")
+    if not expected or routes(counter) != expected:
+        return "Waiting for an HTTP 429 counter for each configured proxy backend"
+
+
 def check_incus():
     expected = {"analytics", "client", "dns_client", "health", "mail-security",
                 "prometheus", "pushgateway", "resources"}
@@ -28,6 +45,9 @@ def check_incus():
     if expected - up:
         return f"Incus targets missing or down: {sorted(expected - up)}"
     groups = get("9090/api/v1/rules", INCUS)["data"]["groups"]
+    error = check_rate_limit(groups, INCUS)
+    if error:
+        return error
     rules = {r["name"] for g in groups if g["name"] == "temperature-client"
              for r in g["rules"] if r["health"] == "ok"}
     required = {"AnalyticsWrongAverage", "ClientStalled", "ClientRequestFailed",
@@ -63,6 +83,9 @@ def check(fixed):
     healthy = {t["labels"]["instance"] for t in targets if t["health"] == "up"}
     if healthy != expected or len(targets) != len(expected):
         return f"Expected {len(expected)} targets, {len(healthy)} up. Missing {sorted(expected - healthy)}"
+    error = check_rate_limit(get("9090/api/v1/rules")["data"]["groups"])
+    if error:
+        return error
     tests = {
         "service_up == 1": 3,
         "resource_collection_up == 1": len(services),

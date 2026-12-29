@@ -55,10 +55,10 @@ groups:
         annotations:
           summary: 'Client could not verify a temperature'
       - alert: AnalyticsRateLimitRejections
-        expr: increase(analytics_requests_total{status="429"}[1m]) > 0
+        expr: increase(mtd_rate_limit_rejections_total{job="analytics"}[1m]) > 0
         labels: {severity: warning}
         annotations:
-          summary: 'Analytics returned HTTP 429'
+          summary: 'Analytics {{ $labels.backend }} returned HTTP 429'
       - alert: ClientMeanLatencyHigh
         expr: rate(client_request_duration_seconds_sum[1m]) / rate(client_request_duration_seconds_count[1m]) > 0.1
         for: 30s
@@ -67,7 +67,7 @@ groups:
           summary: 'Client mean latency exceeds 100 ms'
       - alert: AnalyticsClientImpact
         expr: |
-          (sum(increase(analytics_requests_total{job="analytics",status="429"}[1m])) >= 5)
+          (sum(increase(mtd_rate_limit_rejections_total{job="analytics"}[1m])) >= 5)
           and (sum(rate(client_request_duration_seconds_sum{job="client"}[1m]))
               / sum(rate(client_request_duration_seconds_count{job="client"}[1m])) > 0.1)
           and (sum(increase(client_request_duration_seconds_count{job="client"}[1m])) >= 3)

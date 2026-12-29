@@ -12,15 +12,17 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-// A route never changes after configuration. Each request keeps its own
-// snapshot even when the scheduler selects a different backend.
+// The destination is immutable. Requests in flight keep the same route
+// and count responses against it even if the scheduler rotates meanwhile.
 type route struct {
 	backend        string
 	target         *url.URL
 	image, imageID string
+	rejections     atomic.Uint64
 }
 
 func origin(address string) (*url.URL, error) {
@@ -279,6 +281,11 @@ func (p *pool) metrics() string {
 			active = 1
 		}
 		fmt.Fprintf(&b, "mtd_backend_healthy{backend=%q} %d\nmtd_backend_active{backend=%q} %d\n", s.route.backend, healthy, s.route.backend, active)
+	}
+	b.WriteString("# HELP mtd_rate_limit_rejections_total HTTP 429 responses to proxied /average requests.\n")
+	b.WriteString("# TYPE mtd_rate_limit_rejections_total counter\n")
+	for _, s := range p.entries {
+		fmt.Fprintf(&b, "mtd_rate_limit_rejections_total{backend=%q} %d\n", s.route.backend, s.route.rejections.Load())
 	}
 	for _, reason := range []string{"startup", "timer", "failover", "recovery"} {
 		fmt.Fprintf(&b, "mtd_route_changes_total{reason=%q} %d\n", reason, p.switches[reason])

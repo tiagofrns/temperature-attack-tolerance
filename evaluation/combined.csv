@@ -1,0 +1,3 @@
+grace_period,backend,next_backend,change_reason,sent,lost,proxy_requests,proxy_non_200,failed_create,detection_ms,route_change_ms,first_alternative_ms,response_gap_ms,verifier_restart_to_admission_ms,admission_ms,pod_observed_ms,pod_ready_ms,readmission_ms
+default,flask,go,timer,53,0,99,0,13,31721.322,15919.049,16074.229,996.65,20452.372,32320.247,33694.706,37548.604,40736.507
+1s,flask,rust,failover,53,0,99,0,12,2188.97,2189.003,3109.101,996.961,21320.688,33194.082,33096.393,36997.108,40215.696

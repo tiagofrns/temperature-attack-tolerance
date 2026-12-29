@@ -9,7 +9,7 @@ Cliente ──→ Proxy Go ─────┼─ Go ────┼──→ Sto
                                           SQLite
 ```
 
-[Arquitetura](docs/architecture.md) · [K3s e Incus](infra/incus/README.md) · [Monitorização](monitoring/README.md) · [Tarefas](TODO.md)
+[Arquitetura](docs/architecture.md) · [K3s e Incus](infra/incus/README.md) · [Monitorização](monitoring/README.md) · [Desempenho](evaluation/README.md) · [Tarefas](TODO.md)
 
 ## Acompanhar os pedidos no Grafana
 
@@ -110,6 +110,7 @@ temperature-attack-tolerance/
 ├── supply-chain/          Assinatura, admissão e publicação no K3s
 ├── monitoring/            Cliente, exporters, alertas e configuração
 ├── docs/                  Diagrama e contrato HTTP
+├── evaluation/            Resultados de desempenho e rotações
 ├── compose.yaml           Ambiente local
 ├── lab                    Atalho opcional para o Incus
 └── TODO.md                Plano de trabalho

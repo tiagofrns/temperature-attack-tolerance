@@ -1,0 +1,3 @@
+phase,source,destination,sigstore_mutating_ms,sigstore_validating_ms,sigstore_total_ms,api_dry_run_ms,api_deployment_apply_ms,stage_ms,stage_to_first_correct_ms,service_apply_to_first_correct_ms,requests,correct,lost,from_source,from_destination,p95_ms
+publish,12bb7224e07e,fe84c6be5b10,3.597,8.716,12.314,15.181,12.547,13583.217,8595.761,629.656,13,13,0,8,5,13.345
+rollback,fe84c6be5b10,12bb7224e07e,2.895,7.05,9.945,12.412,21.117,14626.409,9542.743,569.104,15,15,0,9,6,11.365
