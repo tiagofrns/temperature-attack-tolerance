@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"net/http"
@@ -37,15 +38,22 @@ func (h *history[T]) newestFirst() []T {
 
 type event struct {
 	Replica
-	At        int64           `json:"at"`
-	ID        string          `json:"id"`
-	Backend   string          `json:"backend"`
-	First     string          `json:"first,omitempty"`
-	Responded bool            `json:"responded"`
-	Status    int             `json:"status"`
-	Duration  float64         `json:"ms"`
-	Value     json.RawMessage `json:"value,omitempty"`
-	Source    string          `json:"source,omitempty"`
+	Validation *validation     `json:"validation,omitempty"`
+	At         int64           `json:"at"`
+	ID         string          `json:"id"`
+	Backend    string          `json:"backend"`
+	First      string          `json:"first,omitempty"`
+	Responded  bool            `json:"responded"`
+	Status     int             `json:"status"`
+	Duration   float64         `json:"ms"`
+	Value      json.RawMessage `json:"value,omitempty"`
+	Source     string          `json:"source,omitempty"`
+}
+
+type validation struct {
+	Outcome  string   `json:"outcome"`
+	Expected *float64 `json:"expected"`
+	Observed *float64 `json:"observed"`
 }
 
 // Only the final response can identify the replica. Never derive it from a Service IP.
@@ -70,13 +78,34 @@ type variant struct {
 }
 
 func (p *pool) record(e event) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if class := e.Status / 100; class >= 2 && class <= 5 {
+		p.requestCounts[class]++
+	}
 	if p.token == "" {
 		return
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	e.At = time.Now().UnixMilli()
 	p.events.add(e, 180)
+}
+
+// Join the two snapshots by the full proxy-generated ID. This is only done
+// for authenticated dashboard reads, never on the /average request path.
+func (p *pool) attachChecks(ctx context.Context, events []event) bool {
+	if p.validationURL == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	var checks map[string]*validation
+	if err := p.get(ctx, p.validationURL+"/validations", nil, &checks); err != nil || checks == nil {
+		return false
+	}
+	for i := range events {
+		events[i].Validation = checks[events[i].ID]
+	}
+	return true
 }
 
 // The deployment fixes the backend-to-image mapping for this process. A
@@ -97,11 +126,13 @@ func (p *pool) dashboard(w http.ResponseWriter, req *http.Request) {
 		r := s.route
 		variants[r.backend] = variant{s.healthy, r.target.Host, r.image, r.imageID}
 	}
+	events := p.events.newestFirst()
 	data := map[string]any{
 		"at": time.Now().UnixMilli(), "mode": p.mode, "active": active, "variants": variants,
-		"requests": p.events.newestFirst(), "changes": p.changes.newestFirst(),
+		"requests": events, "changes": p.changes.newestFirst(),
 	}
 	p.mu.Unlock()
+	data["validationAvailable"] = p.attachChecks(req.Context(), events)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(data)
 }

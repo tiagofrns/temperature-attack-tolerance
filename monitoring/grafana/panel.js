@@ -25,11 +25,30 @@ const recent = requests[0];
 const replica = e => e?.responded && e.pod ? e.pod.split('-').pop() : '—';
 const storage = e => e?.storagePod ? 'ID matched' : e?.source==='storage' ? 'Unconfirmed'
   : e?.source==='fallback' ? 'Fallback' : e?.source==='cache' ? 'Cache' : e?.status===429 ? 'Skipped' : '—';
+const outcomes = {
+  success:'Passed', wrong_average:'Wrong average', invalid_response:'Invalid response',
+  http_error:'HTTP error', timeout:'Timeout', connection_error:'Connection error',
+  no_data:'No measurements', data_changed:'Data changed', reference_unavailable:'Reference unavailable'
+};
+const temperature = v => Number.isFinite(v) ? number(v)+' °C' : '—';
+function result(e) {
+  const key = e.validation?.outcome;
+  if (!key) return ['—', data.validationAvailable ? 'No matching check' : 'Client unavailable', ''];
+  if (key==='success') return ['Pass', outcomes[key], 'ok'];
+  if (['no_data','data_changed','reference_unavailable'].includes(key))
+    return ['N/A', outcomes[key], ''];
+  return ['Fail', outcomes[key] || 'Unknown result', 'warn'];
+}
 
 function trace(e, selected) {
   if (!e) return '';
+  const [, label, tone] = result(e);
   const field = (label, value) => `<span><b>${label}</b> <span class="identifier">${esc(value)}</span></span>`;
-  return `<div class="trace">
+  return `<div class="validation">
+    <span><b>Client check</b> <span class="${tone}">${esc(label)}</span></span>
+    ${field('Expected', temperature(e.validation?.expected))}
+    ${field('Observed', temperature(e.validation?.observed))}
+  </div><div class="trace">
     ${field('Request ID', e.id)}
     ${field('Analytics pod', e.responded ? e.pod : null)}
     ${field('Storage', e.storagePod || storage(e))}
@@ -73,14 +92,18 @@ function rows(rotations, selected) {
   if (rotations) return changes.map(c => `<div class="record">
     <span>${precise(c.at)}</span><span>${names[c.from]}</span><span>${names[c.to]}</span>
     <span>${image(variants[c.to])}</span><span>${reasons[c.reason]}</span></div>`).join('');
-  return requests.map(r => `<button data-id="${esc(r.id)}" class="record" aria-pressed="${selected === r.id}">
+  return requests.map(r => {
+    const [short, label, tone] = result(r);
+    return `<button data-id="${esc(r.id)}" class="record" aria-pressed="${selected === r.id}">
     <span>${precise(r.at)}</span><span title="${esc(r.id)}">${esc(r.id.slice(0,12))}</span>
     <span>${r.first ? names[r.first]+' → ' : ''}${names[r.backend]}</span>
     <span title="${esc(r.pod)}&#10;${esc(r.podUID)}">${esc(replica(r))}</span>
     <span title="${esc(variants[r.backend]?.imageID)}">${esc(variants[r.backend]?.imageID?.replace(/^sha256:/,'').slice(0,12) || variants[r.backend]?.image)}</span>
     <span title="${esc(r.storagePod || sources[r.source])}">${storage(r)}</span>
+    <span class="${tone}" title="${esc(label)}">${short}</span>
     <span class="${r.status!==200?'warn':''}">${esc(r.status)}</span>
-    <span>${number(r.ms)}</span><span>${number(r.value)}</span></button>`).join('');
+    <span>${number(r.ms)}</span><span>${number(r.value)}</span></button>`;
+  }).join('');
 }
 
 // Treat security tests as assertions. Only the verifier knows why admission failed.
@@ -139,7 +162,7 @@ function render() {
   const idle = !recent || Date.now()-recent.at > 10000;
   const v = variants[active];
   const columns = rotations ? ['Time','From','To','Image','Reason']
-    : ['Time','Request ID','Backend','Pod','Image','Storage','HTTP','ms','°C'];
+    : ['Time','Request ID','Backend','Pod','Image','Storage','Check','HTTP','ms','°C'];
   const counts = rotations && labels.map(key=>names[key]+' '+requests.filter(r=>r.responded && r.backend===key).length);
   const title = selected ? e ? `Request at ${precise(e.at)}` : 'Request no longer in history'
     : idle ? 'No recent requests' : '';

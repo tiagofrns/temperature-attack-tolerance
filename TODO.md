@@ -6,13 +6,13 @@
 
 O enunciado local `docs/requirements.pdf` (slides 2, 3 e 5 a 11) pede duas falhas, validação prática, avaliação da eficácia e da escalabilidade, relatório e vídeo. As tecnologias, as datas intermédias e o plano de ensaios abaixo são escolhas do grupo.
 
-## Estado em 29 de dezembro
+## Estado em 30 de dezembro
 
 | Área | Já funciona | Próximo passo |
 | --- | --- | --- |
-| MTD | [Zero perdas nos modos automáticos após a correção](evaluation/failover.md) em 4 800 pedidos no Compose. Proxy assinado `f345da188066` ativo no K3s em `random` | Avaliar a quota partilhada pelo cliente e pelas verificações |
+| MTD | [Zero perdas nos modos automáticos após a correção](evaluation/failover.md) em 4 800 pedidos no Compose. Proxy assinado `5a34ce4bcd68` ativo no K3s em `random` | Avaliar a quota partilhada pelo cliente e pelas verificações |
 | Cadeia de fornecimento | [Publicação, rollback e falha simultânea do Sigstore e do Flask](evaluation/publication.md) validados no K3s | Incluir os resultados e os limites dos ensaios no relatório |
-| Monitorização | [Alertmanager](evaluation/publication.md#entrega-e-resolução-no-alertmanager), Wazuh e [correlação de 48 pedidos com seis réplicas](evaluation/publication.md#correlação-por-réplica) no Grafana e nos registos | Vigiar o espaço em disco e associar o resultado da validação do cliente |
+| Monitorização | [Alertmanager](evaluation/publication.md#entrega-e-resolução-no-alertmanager), Wazuh, [correlação de 48 pedidos com seis réplicas](evaluation/publication.md#correlação-por-réplica) e [validação por pedido](monitoring/README.md#validação-por-pedido) no Grafana | Vigiar o espaço em disco |
 | Desempenho | [Seis percursos](evaluation/README.md) e [comparação de random e round-robin](evaluation/scaling-random.md) no K3s | Explicar o ganho de latência e o custo de memória no relatório |
 
 **Próximo passo.** Consolidar os resultados no relatório e preparar a demonstração. Distinguir a continuidade do serviço, a reposição da admissão e a recuperação da variante.
@@ -39,7 +39,7 @@ O enunciado local `docs/requirements.pdf` (slides 2, 3 e 5 a 11) pede duas falha
 - [x] Instalar o [Grafana local](monitoring/README.md#grafana-no-ubuntu) com as fontes Prometheus e Infinity e o painel de pedidos configurados por ficheiros.
 - [ ] Avaliar Loki e Alloy para histórico persistente após resolver a limitação de disco. Definir retenção e medir espaço ocupado.
 - [x] Ligar o Prometheus do Incus ao painel. Mostrar a variante ativa por recolha e a latência do cliente (média e p95 estimado em janelas de 1 minuto).
-- [ ] Acrescentar ao painel a média esperada e observada, erros, pedidos por segundo, CPU e memória. Partir das [consultas e verificações existentes](monitoring/README.md).
+- [x] Mostrar as médias esperada e observada, pedidos/s, erros HTTP e falhas do cliente no Grafana. Confirmar nos [gráficos do Prometheus](monitoring/README.md#gráficos-do-prometheus) a CPU em millicores e a RAM em MiB do proxy, Analytics, Storage e cliente.
 - [x] [Identificar local, máquina, serviço, instância e versão](docs/architecture.md#identificação-de-um-incidente) com os nomes existentes. Documentar as responsabilidades e localizar o serviço associado ao HTTP 429 do Rust no K3s.
 - [x] Medir A antes de introduzir o proxy. Guardar os dados de desempenho no arquivo da cadeira.
 
@@ -93,7 +93,7 @@ Na raiz do repositório, usar `./supply-chain/release check` para repetir os cin
 - [x] Cruzar os eventos de falha e reposição do Docker com as transições do proxy sob carga. Validar em `wazuh-logtest` 12 comutações (nível 8), seis indisponibilidades (nível 14) e 18 readmissões (nível 5).
 - [x] Confirmar no índice do Wazuh a [falha e recuperação do Go no K3s](evaluation/failover.md#alertas-reais-no-wazuh). O agente `k3s-node1` registou a mudança para Flask (`100313`, nível 8) e a readmissão do Go (`100312`, nível 5) com 12,621 s entre os eventos do proxy. Os 20 pedidos observados devolveram HTTP 200, incluindo uma segunda tentativa no Flask.
 
-## 4. Grafana · Percurso real do pedido · 29 dez.
+## 4. Grafana · Percurso real do pedido · 30 dez.
 
 - [x] Gerar `X-Request-ID` no proxy, enviá-lo à variante selecionada e devolvê-lo ao cliente. Cruzar o ID da resposta com o destino, a imagem configurada, o estado HTTP e a duração no registo JSON.
 - [x] Propagar o ID do Analytics até ao Storage nas variantes [Go](apps/analytics/go/main.go) e [Rust](apps/analytics/rust/src/main.rs).
@@ -101,7 +101,7 @@ Na raiz do repositório, usar `./supply-chain/release check` para repetir os cin
 - [x] Propagar `X-Request-ID` do [Flask](apps/analytics/flask/analytics.py) até ao Storage. [Teste de ponta a ponta em Docker](evaluation/publication.md#propagação-do-id-no-flask) e primeira publicação no K3s com Flask `4ab3ddfbfcd7`.
 - [x] Identificar a réplica da resposta final pelo nome e UID do pod, recebidos via Downward API. [Comparar os 48 pedidos com os seis pods e respetivos digests](evaluation/publication.md#correlação-por-réplica) no K3s.
 - [x] Mostrar em **Requests** o ID do pedido, a réplica e a confirmação do Storage. Selecionar uma linha no Grafana e conferir o UID e o digest completos com o K3s.
-- [ ] Associar ao ID do pedido o resultado da validação independente feita pelo cliente de monitorização.
+- [x] Associar a validação do cliente `03b9592c30cf` pelo `X-Request-ID` completo. Em 30 de dezembro, 44/44 validações coincidiram com os registos do proxy e do Storage (12 Flask, 13 Go e 19 Rust). As duas médias foram 25,42 °C. Confirmar no Grafana um pedido validado e um manual sem validação.
 - [ ] Enviar os eventos JSON para Loki através do Alloy. Guardar IDs de pedido e digests nos campos dos eventos. Usar etiquetas com poucos valores, como serviço, implementação e ambiente.
 - [x] Mostrar no [Grafana](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=light) o percurso do último pedido e a imagem da rota ativa. Usar Business Text e SVG com atualização de 2 s. Indicar cache segundo a resposta do Analytics.
 - [x] Selecionar pedidos individuais e consultar a imagem configurada, o estado HTTP, a duração, a média e as últimas rotações. Manter 180 pedidos e 24 mudanças em memória.

@@ -16,7 +16,10 @@
 .mtd-route .time,.mtd-route .tabs span {font-size:14px;margin-left:auto;color:var(--dim)}
 .mtd-route .warn {color:#963e1a}
 .mtd-route .drawing {overflow:auto;flex:none}
-.mtd-route .flow {display:block;width:100%;height:195px;min-width:560px;margin:4px auto}
+.mtd-route .flow {display:block;width:100%;height:182px;min-width:560px;margin:4px auto}
+.mtd-route .validation {display:flex;align-items:center;gap:12px 32px;flex-wrap:wrap;font-size:14px;padding:5px 0 8px}
+.mtd-route .validation b {font-weight:600;margin-right:5px}
+.mtd-route .ok {color:#176442}
 .mtd-route .trace {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;
   border-block:1px solid var(--line);padding:7px 0;font-size:13px;user-select:text}
 .mtd-route .trace b {font-weight:600;margin-right:4px}
@@ -38,7 +41,7 @@
 .mtd-route .sheet {min-height:0;display:flex;flex-direction:column;overflow:auto}
 .mtd-route .records {min-height:0;overflow:auto;scrollbar-color:#b4bac2 transparent;scrollbar-width:thin}
 .mtd-route .record {display:grid;align-items:center;text-align:left;width:100%;min-width:910px;
-  grid-template-columns:1.12fr 1.24fr 1.1fr .73fr 1.25fr 1.15fr .55fr .72fr .65fr;gap:8px;height:36px;padding:0 8px;
+  grid-template-columns:1.12fr 1.24fr 1.1fr .73fr 1.25fr 1.15fr .66fr .55fr .72fr .65fr;gap:8px;height:36px;padding:0 8px;
   font-size:14px;border-bottom:1px solid #e1e4e8;white-space:nowrap;flex:none}
 .mtd-route .rotations .record {grid-template-columns:1.2fr 1.2fr 1.2fr 3fr 1.3fr}
 .mtd-route .requests .record span:nth-last-child(-n+3) {text-align:right}
@@ -56,7 +59,7 @@
   .mtd-route .record:not(.heading) span:nth-child(4),
   .mtd-route .requests .record:not(.heading) span:nth-child(5),
   .mtd-route .requests .record:not(.heading) span:nth-child(2) {font-size:11px}
-  .mtd-route .requests .record {grid-template-columns:81fr 84fr 67fr 41fr 84fr 83fr 39fr 46fr 44fr}
+  .mtd-route .requests .record {grid-template-columns:78fr 84fr 65fr 41fr 84fr 74fr 41fr 38fr 43fr 39fr}
   .mtd-route .sheet:not(.supply) .records {min-width:648px}
   .mtd-route .trace,.mtd-route .trace .identifier {font-size:12px}
   .mtd-route .tabs {height:auto;min-height:42px;gap:12px}

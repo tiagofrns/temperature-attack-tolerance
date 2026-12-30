@@ -13,14 +13,39 @@ matches_source() {
  bin/client-checksums |
    docker run --rm --read-only --network none -i --entrypoint sha256sum "$1" --check -
 }
-if ! docker image inspect "$local_image" >/dev/null 2>&1 || ! matches_source "$local_image"; then
- (cd "$root" && docker compose build storage)
+if [[ ${1:-} == build || $# == 0 ]]; then
+ if ! docker image inspect "$local_image" >/dev/null 2>&1; then
+  (cd "$root" && docker compose build storage)
+ fi
+ id=$(docker build --network=none --pull=false -q -f - "$root" <<'DOCKER'
+FROM temperature-attack-tolerance-baseline:local
+COPY monitoring/client.py monitoring/resource_exporter.py /app/
+ENV CLIENT_VALIDATIONS=true
+CMD ["python", "/app/client.py"]
+DOCKER
+ )
+ if [[ ${1:-} == build ]]; then echo "$id"; exit 0; fi
+else
+ id=$1
+ [[ "$id" =~ ^sha256:[a-f0-9]{64}$ ]]
 fi
-id=$(docker image inspect --format '{{.Id}}' "$local_image")
 matches_source "$id"
 tag="temperature-client:${id:7:16}"
 image="docker.io/library/$tag"
 bin/import-image "$id" "$tag"
+
+# Keep validation IDs off the metrics NodePort.
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Service
+metadata:
+  name: client-validation
+spec:
+  type: ClusterIP
+  selector: {app: temperature-client}
+  ports:
+    - {name: http, port: 8003, targetPort: 8003}
+YAML
 
 # Conserva as sondas, volumes, limites e a referência ao Storage do laboratório.
 declare -A before

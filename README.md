@@ -13,7 +13,7 @@ Cliente ──→ Proxy Go ─────┼─ Go ────┼──→ Sto
 
 ## Acompanhar os pedidos no Grafana
 
-Com o proxy do K3s ativo, executa `./monitoring/grafana/start` e abre o [diagrama em direto](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=light). Seleciona uma linha em **Requests** para rever o percurso. O topo continua a mostrar a imagem ativa. Em **Rotations** consulta a hora e o motivo de cada troca. Os gráficos do Prometheus mostram o histórico da rota e a latência do cliente. [Funcionamento e limites](monitoring/README.md#grafana-no-ubuntu).
+Com o proxy do K3s ativo, executa `./monitoring/grafana/start` e abre o [diagrama em direto](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=light). Em **Requests**, seleciona uma linha com **Check** igual a **Pass** para comparar as médias esperada e observada nesse pedido. O topo continua a mostrar a imagem ativa. Em **Rotations** consulta a hora e o motivo de cada troca. Os gráficos mostram a rota, a latência, as temperaturas, os pedidos/s, os erros, a CPU e a RAM. [Funcionamento e limites](monitoring/README.md#grafana-no-ubuntu).
 
 ## Verificar as atualizações
 

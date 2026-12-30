@@ -54,7 +54,10 @@ Para cruzar um pedido recente, copia o ID completo de **Requests** no Grafana. O
 read -r -p "X-Request-ID: " id
 ./infra/incus/bin/incus exec k3s-master -- k3s kubectl -n proxy logs -l app=proxy --tail=-1 --since=15m | grep -F -- "$id"
 ./infra/incus/bin/incus exec k3s-master -- k3s kubectl -n core logs deploy/storage --since=15m | grep -F -- "$id"
+./infra/incus/bin/incus exec k3s-master -- k3s kubectl -n core logs deploy/temperature-client --since=15m | grep -F -- "$id"
 ```
+
+Só os pedidos do cliente de monitorização têm um evento `client_validation`. Compara `expected`, `observed` e `outcome` com os detalhes do mesmo pedido no Grafana.
 
 O Storage em `core` usa a imagem local construída por `./infra/incus/storage build`. Após rever o ID produzido, `./infra/incus/storage deploy sha256:…` importa essa imagem e atualiza o Deployment no mesmo nó, com o PVC existente. Durante a troca, a réplica antiga atende pedidos até a nova ficar pronta. O comando repõe a estratégia `Recreate` no fim. As variantes e o proxy seguem a publicação assinada.
 
@@ -70,7 +73,9 @@ Na raiz do repositório, escolhe uma operação.
 | `./infra/incus/proxy go` | Seleciona a versão assinada de Go. |
 | `./infra/incus/proxy rust` | Seleciona a versão assinada de Rust. |
 | `./infra/incus/verificar` | Verifica o cliente, as quatro imagens, a rota, o Prometheus e o Wazuh. |
-| `./infra/incus/integrar` | Atualiza o cliente e as regras de alerta. Verifica as versões assinadas. |
+| `./infra/incus/integrar build` | Constrói a imagem local do cliente e apresenta o identificador para revisão. |
+| `./infra/incus/integrar sha256:…` | Instala o cliente aprovado e o serviço interno de validação, atualiza as regras e verifica as versões assinadas. |
+| `./infra/incus/bin/resources` | Atualiza o exportador em `core`. Em `analytics` e `proxy` permite apenas listar métricas de pods pela API `metrics.k8s.io`. |
 | `./supply-chain/release check` | Atualiza as duas tabelas no Grafana e testa as rejeições. |
 
 O comando de seleção usa apenas as [imagens verificadas](../../supply-chain/README.md). O Service `proxy/mtd` expõe a porta `30503` e o cliente continua a usar `analytics:5003` através de DNS. A mudança de modo prepara a nova configuração antes de mover o seletor do Service. A anterior fica com zero réplicas após quatro segundos. As rotações agendadas acontecem dentro do processo, sem criar pods.

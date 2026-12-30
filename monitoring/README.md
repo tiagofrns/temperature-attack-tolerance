@@ -10,7 +10,7 @@ O [painel do proxy](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=lig
 
 O arranque lê a credencial de `proxy/mtd-dashboard` criada na instalação e verifica o acesso ao proxy assinado na porta `30503`. Requer as ferramentas de [instalação do proxy](../infra/incus/README.md), Python 3, OpenSSL e Docker Compose. O Grafana corre no Ubuntu e só publica a porta em `127.0.0.1:3000`. Qualquer utilizador local pode consultar o painel e as fontes de dados como Viewer. A palavra-passe de administração fica em `monitoring/grafana/.env`, excluído do Git. O acesso entre Grafana e K3s usa HTTP na rede privada do laboratório. Não exponhas estas portas na Internet.
 
-- A cada 2 s, o Infinity consulta `GET /mtd` com um token. O Business Text desenha o último pedido concluído. A consulta não gera pedidos a `/average`. Os dois gráficos abaixo da tabela consultam o Prometheus do Incus, com recolha a cada 15 s e uma janela de visualização de cinco minutos.
+- A cada 2 s, o Infinity consulta `GET /mtd` com um token. O Business Text desenha o último pedido concluído. A consulta não gera pedidos a `/average`. Os gráficos abaixo da tabela consultam o Prometheus do Incus, com recolha a cada 15 s e uma janela de visualização de cinco minutos.
 - **Active backend** usa `mtd_backend_active` quando o alvo `analytics` está acessível. Cada segmento azul mostra a variante observada na recolha. O instante exato de uma troca está em **Rotations**. O gráfico pode omitir mudanças entre recolhas.
 - **Client latency** apresenta a média e o percentil 95 estimado das consultas do cliente de monitorização em janelas móveis de um minuto. A média usa a soma das durações dividida pela contagem. O p95 usa os intervalos do histograma `client_request_duration_seconds`. Estes tempos incluem a comunicação com o proxy e excluem a leitura da referência.
 - A linha superior mostra a rota atual. Clica na imagem para ver a referência completa. O digest é o configurado na publicação, comum às réplicas da mesma versão. O painel não verifica assinaturas a cada pedido.
@@ -20,6 +20,25 @@ O arranque lê a credencial de `proxy/mtd-dashboard` criada na instalação e ve
 - Em **Supply chain**, **Deployed images** mostra a última verificação por imagem. **Security tests** separa a decisão observada do resultado do teste. O comando `./supply-chain/release check` atualiza ambas as tabelas via Pushgateway. A recolha pode demorar 15 s.
 
 Para alterar o desenho, edita [panel.js](grafana/panel.js) e [panel.css](grafana/panel.css), executa `python3 monitoring/grafana/dashboard.py` e atualiza o navegador após a leitura periódica do ficheiro pelo Grafana. Para parar apenas o Grafana, usa `docker compose -f monitoring/grafana/compose.yaml stop`. Para voltar a ligar usa `./monitoring/grafana/start`.
+
+### Validação por pedido
+
+Em **Requests**, seleciona uma linha para ver **Client check**, **Expected** e **Observed**. O cliente compara a resposta de `/average` com a média calculada a partir da soma e da contagem do Storage. Lê `/stats` antes e depois do pedido. Se os valores mudarem, a comparação fica inconclusiva.
+
+| Check | Significado |
+| --- | --- |
+| Pass | A média observada coincide com a referência arredondada a duas casas decimais. |
+| Fail | O cliente detetou uma média incorreta, uma resposta inválida ou um erro HTTP. |
+| N/A | Faltam medições, a referência está indisponível ou os dados mudaram. |
+| — | Não há validação para este ID ou o cliente está indisponível. O detalhe distingue os dois casos. |
+
+O cliente guarda em memória as últimas 180 validações com ID. O proxy consulta o serviço interno `client-validation` ao servir `/mtd` e associa cada resultado pelo `X-Request-ID` completo. Um pedido manual fica sem validação. Uma falha de ligação sem ID entra nas métricas do cliente, sem ser atribuída a um pedido. Reiniciar o cliente limpa esta janela. Os IDs ficam nos [registos](../infra/incus/README.md#2-ver-um-pedido) e fora das etiquetas do Prometheus.
+
+### Gráficos do Prometheus
+
+- **Temperature · client checks** mostra os valores da última sonda em cada recolha. Para conferir um pedido específico, usa **Requests**.
+- **Requests and errors per second** apresenta taxas numa janela móvel de um minuto. O proxy conta cada `GET /average` concluído uma vez, mesmo com nova tentativa. **HTTP errors** inclui respostas 4xx e 5xx. **Client failures** inclui erros HTTP e de transporte, respostas inválidas e médias erradas. As séries podem incluir a mesma falha e não devem ser somadas.
+- **CPU usage** e **RAM usage** mostram millicores e memória em uso (working set em MiB) do proxy, Analytics, Storage e cliente. Analytics soma todas as réplicas de Flask, Go e Rust.
 
 ## Incus and K3s
 
@@ -88,7 +107,7 @@ The client, health checks and Prometheus use the Go proxy at `analytics:5003`.
 It forwards `/metrics` from the selected implementation. In Compose the resource
 job continues to scrape the Python service at `analytics-flask:8001` even when
 the Go or Rust variant serves the requests. Use the K3s resource exporter for
-the native services, filtering by `app="analytics-go"` or `app="analytics-rust"`.
+the native services, filtering by `app="go"` or `app="rust"` in `namespace="analytics"`.
 Counters and cache state belong to individual processes. Changing targets
 can reset a series or cause a jump in an aggregated rate.
 

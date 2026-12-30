@@ -77,6 +77,71 @@ dashboard = {
                     "tooltip": {"mode": "multi"}},
     }],
 }
+
+def chart(panel_id, title, description, x, y, unit, queries, decimals, *, temperature=False):
+    """Use the same compact layout, colours and axes across the dashboard."""
+    colors = ("#225e93", "#a14c23", "#217769", "#74518e")
+    fields = {"unit": unit, "decimals": decimals,
+              "custom": {"lineWidth": 2, "showPoints": "never", "spanNulls": False}}
+    if not temperature:
+        fields["min"] = 0
+    overrides, targets = [], []
+    for index, (legend, expression) in enumerate(queries):
+        ref = chr(65 + index)
+        targets.append(series(ref, expression, legend))
+        props = [{"id": "color", "value": {"mode": "fixed", "fixedColor": colors[index]}}]
+        if temperature and index == 1:
+            # Dots remain visible on the reference line when the two values agree.
+            props += [{"id": "custom.showPoints", "value": "always"},
+                      {"id": "custom.pointSize", "value": 4},
+                      {"id": "custom.lineWidth", "value": 0}]
+        overrides.append({"matcher": {"id": "byFrameRefID", "options": ref}, "properties": props})
+    return {
+        "id": panel_id, "type": "timeseries", "title": title, "description": description,
+        "gridPos": {"x": x, "y": y, "w": 12, "h": 7},
+        "datasource": prometheus, "targets": targets,
+        "fieldConfig": {"defaults": fields, "overrides": overrides},
+        "options": {"legend": {"showLegend": True, "displayMode": "list", "placement": "bottom"},
+                    "tooltip": {"mode": "multi", "hideZeros": False}},
+    }
+
+
+def resources(metric, scale):
+    groups = [
+        ("Proxy", 'namespace="proxy",app="proxy"'),
+        ("Analytics", 'namespace="analytics",app=~"flask|go|rust"'),
+        ("Storage", 'namespace="core",app="storage"'),
+        ("Client", 'namespace="core",app="temperature-client"'),
+    ]
+    return [(label, f'sum({metric}{{job="resources",{selector}}} and on(job,instance) '
+                    f'(resource_collection_up{{job="resources"}} == 1)) {scale}')
+            for label, selector in groups]
+
+
+dashboard["panels"].extend([
+    chart(4, "Temperature · client checks",
+          "Expected from two stable Storage snapshots. Observed is the client's response. "
+          "Each 15 s scrape samples the latest check. Missing values are left blank.",
+          0, 21, "celsius", [
+              ("Expected", 'client_expected_temperature_celsius{job="client"}'),
+              ("Observed", 'client_observed_temperature_celsius{job="client"}'),
+          ], 2, temperature=True),
+    chart(5, "Requests and errors per second",
+          "One-minute rates. Total includes all completed GET /average calls. HTTP errors are "
+          "4xx and 5xx responses. Client failures include transport, HTTP, invalid responses and "
+          "wrong averages. The two error series may overlap. Inconclusive checks are excluded.",
+          12, 21, "reqps", [
+              ("All requests", 'sum(rate(mtd_requests_total{job="analytics"}[1m]))'),
+              ("HTTP errors", 'sum(rate(mtd_requests_total{job="analytics",class=~"4xx|5xx"}[1m]))'),
+              ("Client failures", 'sum(rate(client_requests_total{job="client",'
+               'outcome=~"http_error|connection_error|invalid_response|timeout|wrong_average"}[1m]))'),
+          ], 3),
+    chart(6, "CPU usage", "Millicores per service. Analytics sums all Flask, Go and Rust replicas.",
+          0, 28, "suffix: mCPU", resources("container_cpu_usage_cores", "* 1000"), 1),
+    chart(7, "RAM usage", "Working set per service. Analytics sums all Flask, Go and Rust replicas.",
+          12, 28, "suffix: MiB", resources("container_memory_working_set_bytes", "/ 1048576"), 1),
+])
+
 destination = here / ".generated"
 destination.mkdir(exist_ok=True)
 (destination / "route.json").write_text(json.dumps(dashboard, ensure_ascii=False))

@@ -1,0 +1,40 @@
+#!/bin/bash
+# Add only the PodMetrics list permission in the two application namespaces.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+kubectl() { ./infra/incus/bin/incus exec k3s-master -- k3s kubectl "$@"; }
+for ns in analytics proxy; do
+  kubectl -n "$ns" apply -f - <<YAML
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-metrics-reader
+rules:
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pod-metrics-reader
+subjects:
+  - {kind: ServiceAccount, name: resource-reader, namespace: core}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: pod-metrics-reader}
+YAML
+done
+
+# A revision-specific ConfigMap lets a rollback restore the previous exporter.
+cfg=$(python3 - <<'PYTHON' | kubectl -n core apply -f - -o jsonpath='{.metadata.name}'
+from pathlib import Path
+import hashlib, json
+source = Path("monitoring/k3s_resources.py").read_text()
+name = "resource-exporter-" + hashlib.sha256(source.encode()).hexdigest()[:12]
+print(json.dumps({"apiVersion":"v1", "kind":"ConfigMap", "metadata":{"name":name},
+                  "data":{"resource_exporter.py":source}}))
+PYTHON
+)
+[[ "$cfg" == resource-exporter-* ]]
+kubectl -n core patch deployment resource-exporter --type=strategic \
+  -p "{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"exporter\",\"configMap\":{\"name\":\"$cfg\"}}]}}}}"
+kubectl -n core rollout status deployment/resource-exporter --timeout=90s

@@ -55,13 +55,15 @@ type choice struct {
 }
 
 type pool struct {
-	token   string
-	events  history[event]
-	changes history[change]
-	mode    string
-	storage string
-	log     *slog.Logger
-	client  *http.Client
+	validationURL string
+	requestCounts [6]uint64
+	token         string
+	events        history[event]
+	changes       history[change]
+	mode          string
+	storage       string
+	log           *slog.Logger
+	client        *http.Client
 
 	mu       sync.Mutex
 	entries  []state
@@ -72,8 +74,9 @@ type pool struct {
 
 func configure(log *slog.Logger, transport http.RoundTripper) (*pool, error) {
 	p := &pool{
-		token: os.Getenv("MTD_DASHBOARD_TOKEN"),
-		mode:  os.Getenv("MTD_MODE"), active: -1, log: log,
+		validationURL: os.Getenv("CLIENT_VALIDATION_URL"),
+		token:         os.Getenv("MTD_DASHBOARD_TOKEN"),
+		mode:          os.Getenv("MTD_MODE"), active: -1, log: log,
 		storage: os.Getenv("STORAGE_URL"), switches: make(map[string]int),
 		client: &http.Client{
 			Transport:     transport,
@@ -82,6 +85,11 @@ func configure(log *slog.Logger, transport http.RoundTripper) (*pool, error) {
 	}
 	if p.mode == "" {
 		p.mode = "static"
+	}
+	if p.validationURL != "" {
+		if _, err := origin(p.validationURL); err != nil {
+			return nil, fmt.Errorf("CLIENT_VALIDATION_URL: %w", err)
+		}
 	}
 	if p.storage != "" {
 		if _, err := origin(p.storage); err != nil {
@@ -271,6 +279,11 @@ func (p *pool) metrics() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var b strings.Builder
+	b.WriteString("# HELP mtd_requests_total Completed GET /average requests by final HTTP status class.\n")
+	b.WriteString("# TYPE mtd_requests_total counter\n")
+	for class := 2; class <= 5; class++ {
+		fmt.Fprintf(&b, "mtd_requests_total{class=\"%dxx\"} %d\n", class, p.requestCounts[class])
+	}
 	fmt.Fprintf(&b, "mtd_mode{mode=%q} 1\n", p.mode)
 	for i, s := range p.entries {
 		healthy, active := 0, 0

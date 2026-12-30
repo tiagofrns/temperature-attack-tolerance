@@ -38,6 +38,7 @@ def deployment(label, mode="random"):
         if mode not in ("random", "round-robin", *NAMES[:-1]):
             raise ValueError("Invalid MTD mode")
         env["MTD_MODE"] = "static" if mode in NAMES[:-1] else mode
+        env["CLIENT_VALIDATION_URL"] = "http://client-validation.core.svc.cluster.local:8003"
         if env["MTD_MODE"] == "static":
             env["ANALYTICS_BACKEND"] = mode
         # A proxy revision binds three immutable Services and their signed manifests.
