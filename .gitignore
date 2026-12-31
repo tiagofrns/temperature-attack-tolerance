@@ -22,3 +22,6 @@ secrets/
 
 # Local Rust builds
 /apps/analytics/rust/target/
+
+# Personal working notes
+/TODO.md

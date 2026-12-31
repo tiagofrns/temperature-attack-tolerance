@@ -1,32 +1,89 @@
-# Atualizações assinadas
+# Signed releases on K3s
 
-Na raiz do repositório, usa estes comandos com o laboratório ligado.
+The [Incus lab](../infra/incus/README.md) runs its own registry and Sigstore
+Policy Controller. Each release has two independent checks. K3s verifies
+who signed the image. The release script compares the result from the
+candidate pod with the mean calculated from Storage.
 
-| Comando | Resultado |
+## Inspect the current deployment
+
+Run from the repository root with the lab online.
+
+| Command | Effect |
 | --- | --- |
-| `./supply-chain/release verify` | Verifica as assinaturas, as imagens em execução, os destinos e a média. Atualiza **Deployed images**. |
-| `./supply-chain/release check` | Verifica as quatro versões em execução e repete os quatro casos de rejeição. |
-| `./supply-chain/release go` | Constrói a imagem Go e pede aprovação se mudou. Aceita também `flask`, `rust` ou `proxy`. |
+| `./supply-chain/release verify` | Check live signatures, images, routes and means. Refresh **Deployed images**. |
+| `./supply-chain/release check` | Also exercise the four isolated candidates and refresh **Security tests**. |
+| `./supply-chain/release go` | Build and stage the Go implementation. Other components are `flask`, `rust` and `proxy`. |
 
-Aprova com `s` depois de rever a alteração. Enter cancela. A assinatura fica associada à imagem exata sem precisares de copiar o identificador. Se o código gerar a mesma imagem, o comando volta a verificá-la.
+The first two commands use the configured references. Only the last one
+requests a new release. For a changed image, review the component, signing
+role and digest prefix before answering `y`. Enter cancels. Approval binds
+the signature to the full digest. An unchanged image is verified again
+without a new signature.
 
-No [Grafana](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=light), **Supply chain** separa as imagens instaladas dos testes de segurança. `Rejected` em **Observed** indica que a defesa bloqueou a candidata. O resultado é `Passed` apenas se o motivo coincidir com o previsto. Passa o rato sobre a decisão para o consultar. A recolha pode demorar 15 s. O cliente, o Grafana e o Prometheus usam o mesmo [proxy na porta 30503](http://10.171.72.74:30503/average).
+## What the four checks establish
 
-## O que se verifica
+| Candidate | Expected decision | Stage |
+| --- | --- | --- |
+| `go-unsigned` | Missing signature | Server-side dry run |
+| `go-untrusted` | Untrusted signer | Server-side dry run |
+| `proxy-cross` | Wrong authority for the proxy | Server-side dry run |
+| `go-wrong` | Incorrect mean despite a valid signature | Isolated pod, no Service |
 
-O K3s recusa a imagem sem assinatura, uma chave desconhecida e a assinatura do proxy pela autoridade errada. Estes testes usam a admissão real em dry-run. O último caso usa uma imagem Go assinada que devolve 95 °C. O ensaio consulta o pod diretamente e para-o sem criar uma rota de cliente. A assinatura comprova a origem. A comparação com o Storage deteta o erro.
+In [Grafana](../monitoring/README.md#grafana), **Rejected** describes the
+candidate. **Passed** means the test observed the expected rejection reason.
+The last case uses the same comparison as a real release. On the recorded
+dataset it returned 95 °C instead of 25.42 °C. It never received client
+traffic. See [measurements and limitations](../evaluation/publication.md).
 
-O registo local `.local/decisions.jsonl` conserva as referências completas. O Prometheus recebe o último resultado por imagem e por teste através do Pushgateway. As rejeições de novas candidatas ficam separadas das verificações das versões em serviço. O [Wazuh](../monitoring/README.md#alertas-no-wazuh) separa os ensaios dos incidentes e regista as novas ativações. A tabela representa o instante da verificação, não a saúde atual de cada pod.
+## Publication and recovery
+
+1. The [build process](src/build) pushes an OCI image to the private
+   registry. The [signing server](src/sign) signs the approved digest with
+   Cosign and shuts down. The build host has no signing key.
+2. [Admission policies](src/policies.py) restrict repositories and require
+   digest references in `analytics` and `proxy`. Analytics and proxy images
+   require different signing authorities. The original `core` namespace is
+   outside these policies. The API server rejects new protected workloads
+   when the required verifier is unavailable.
+3. The [release script](src/deploy.py) checks the selected pod's image ID
+   and queries it directly. Two consecutive uncached results must match
+   stable reference data within six attempts. A mismatch stops the release.
+4. For a new Analytics release, the script creates a versioned Service and
+   stages a proxy with the new route. It switches the selector of `proxy/mtd`
+   only after checking the candidate proxy. If the expected endpoint does
+   not appear within 20 polls, it restores the prior selector. On success
+   it waits 4 s before scaling the old proxy to zero.
+
+The current script stages one pod per release. Its live check expects
+one non-terminating pod. The [scaling runs](../evaluation/scaling.md)
+used separate workloads and did not verify multi-replica publication.
+
+The operator and host administrator are trusted. Both signing keys reside
+on the same signing server. Verification uses local public keys without a
+public transparency log. A valid signature does not establish correctness
+on untested inputs or cover the route configuration.
+
+## Audit records
+
+The [audit writer](src/audit.py) retains full references in the local
+`.local/decisions.jsonl` journal. Pushgateway publishes the most recent
+result per component. [Wazuh](../monitoring/README.md#wazuh-alerts) keeps
+tests, incidents and operational events separate. A failed candidate leaves
+the status of the serving image visible.
 
 <details>
-<summary>Arranque e instalação para manutenção</summary>
+<summary>Provisioning on the existing K3s base</summary>
 
-Após reiniciar o Ubuntu, segue o [arranque do laboratório](../infra/incus/README.md), incluindo o registry e o nó de segurança. O comando de publicação gere os outros dois contentores.
-
-Para instalar de raiz sobre o K3s recuperado, são necessários Incus, Docker, Python com pip, Rust com o alvo musl para x86-64, a imagem Debian 13 com índices apt e os artefactos offline do worker original. Confirma que os endereços 10.171.72.91 a 94 estão livres. Executa a partir de `supply-chain` e revê cada candidata antes de aprovar.
+This sequence assumes the original worker artifacts, Debian 13 image with
+package indexes, Incus, Docker, Python with pip, Go, and Rust with the x86-64
+musl target. Verify that addresses 10.171.72.91 through 10.171.72.94 are
+available. It configures lab resources and can restart Wazuh services.
+Start at the repository root and review each image before approving it.
 
 ```bash
 set -e
+cd supply-chain
 ./setup/tools
 ./setup/instances
 python3 setup/packages.py
@@ -46,6 +103,7 @@ for name in NAMES:
 ./release check
 ```
 
-Ao alterar as regras ou a recolha, o instalador reinicia o gestor ou o agente do Wazuh correspondente. `.local/` contém ferramentas, certificados públicos e referências específicas da instalação. As chaves privadas e as respetivas palavras-passe ficam no mesmo servidor de assinatura. A confiança assenta em chaves públicas locais, sem registo público de transparência. Os contentores partilham o anfitrião Ubuntu. Um administrador do anfitrião faz parte da base de confiança.
+The registry configuration, signing references and locally installed tools
+under `.local/` are specific to the host. Signing material stays outside Git.
 
 </details>

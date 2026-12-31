@@ -170,7 +170,7 @@ def check_live():
         if not ok:
             failed.append(label)
     if failed:
-        raise RuntimeError("Falhou a verificação de " + ", ".join(failed))
+        raise RuntimeError("Verification failed for " + ", ".join(failed))
 
 
 def negative_test(label):
@@ -209,7 +209,7 @@ def check_tests():
         if not ok:
             failed.append(label)
     if failed:
-        raise RuntimeError("Testes sem sucesso: " + ", ".join(failed))
+        raise RuntimeError("Failed checks: " + ", ".join(failed))
 
 
 def switch(name, pod):

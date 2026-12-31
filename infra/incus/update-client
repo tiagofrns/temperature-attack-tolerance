@@ -1,5 +1,5 @@
 #!/bin/bash
-# Atualiza o cliente e as regras. O proxy e as variantes usam a publicação assinada.
+# Update the client and alert rules. The proxy and variants use signed releases.
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$PWD/bin:$PATH"
@@ -47,13 +47,13 @@ spec:
     - {name: http, port: 8003, targetPort: 8003}
 YAML
 
-# Conserva as sondas, volumes, limites e a referência ao Storage do laboratório.
+# Preserve the existing probes, volumes, limits and Storage endpoint.
 declare -A before
 changed=()
 rollback() {
  trap - ERR
  for name in "${changed[@]}"; do
-  kubectl set image deployment/"$name" "$name=${before[$name]}" || echo "Verifica o deployment $name" >&2
+  kubectl set image deployment/"$name" "$name=${before[$name]}" || echo "Check deployment $name" >&2
  done
  exit 1
 }
@@ -67,7 +67,7 @@ for name in temperature-client; do
  kubectl rollout status deployment/"$name" --timeout=180s
 done
 trap - ERR
-echo "O cliente usa $image"
+echo "Client image: $image"
 incus file push "$root/monitoring/config/alerts.yml" prometheus-container/root/client-alerts.yml
 incus exec prometheus-container -- python3 - <bin/client-rules.py
 ../../supply-chain/release verify

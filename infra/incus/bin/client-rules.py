@@ -57,7 +57,7 @@ def install():
         changes[path] = (old, rate_limit_rules(old, alert))
     changes = {p: pair for p, pair in changes.items() if pair[0] != pair[1]}
     if not changes:
-        print("Regras já instaladas.")
+        print("Rules already installed.")
         return
     try:
         for path, (old, new) in changes.items():

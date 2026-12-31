@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 kubectl() { ../../infra/incus/bin/incus exec k3s-master -- k3s kubectl -n proxy "$@"; }
 [[ $(kubectl get service mtd -o jsonpath='{.spec.ports[0].nodePort}') == 30503 ]] || {
- echo 'Ativa primeiro o proxy assinado com ./infra/incus/proxy random' >&2
+ echo 'Start the signed proxy first with ./infra/incus/proxy random' >&2
  exit 1
 }
 MTD_DASHBOARD_TOKEN=$(kubectl get secret mtd-dashboard -o jsonpath='{.data.token}' | base64 -d)

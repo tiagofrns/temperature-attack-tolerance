@@ -2,5 +2,5 @@
 # Change the mode of the signed proxy, keeping the public endpoint unchanged.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-(( $# <= 1 )) || { echo "Usa ./infra/incus/proxy [random|round-robin|static|flask|go|rust]" >&2; exit 2; }
+(( $# <= 1 )) || { echo "Usage: ./infra/incus/proxy [random|round-robin|static|flask|go|rust]" >&2; exit 2; }
 exec ./supply-chain/release mode "${1:-random}"

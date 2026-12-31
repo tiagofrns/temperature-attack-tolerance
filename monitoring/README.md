@@ -1,82 +1,118 @@
 # Monitoring and verification
 
-## Grafana no Ubuntu
+[Grafana](#grafana) · [Client checks](#client-checks) · [Wazuh](#wazuh-alerts) · [Prometheus queries](#queries) · [Recorded events](../evaluation/monitoring.md)
 
-O [painel do proxy](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=light) usa o K3s do Incus. É independente do Compose de testes. Com os nós e o proxy ativos, executa na raiz do repositório:
+## Grafana
 
-```sh
+Start the [configured K3s lab](../infra/incus/README.md), then run the
+following command from the repository root. The dashboard requires
+Python 3, OpenSSL and Docker Compose on the Ubuntu host.
+
+```bash
 ./monitoring/grafana/start
 ```
 
-O arranque lê a credencial de `proxy/mtd-dashboard` criada na instalação e verifica o acesso ao proxy assinado na porta `30503`. Requer as ferramentas de [instalação do proxy](../infra/incus/README.md), Python 3, OpenSSL e Docker Compose. O Grafana corre no Ubuntu e só publica a porta em `127.0.0.1:3000`. Qualquer utilizador local pode consultar o painel e as fontes de dados como Viewer. A palavra-passe de administração fica em `monitoring/grafana/.env`, excluído do Git. O acesso entre Grafana e K3s usa HTTP na rede privada do laboratório. Não exponhas estas portas na Internet.
+Open the [request flow](http://127.0.0.1:3000/d/mtd/mtd-request-flow?kiosk&theme=light).
+The startup script reads the existing `proxy/mtd-dashboard` credential,
+checks access to NodePort 30503 and provisions the dashboard. Grafana listens
+on `127.0.0.1:3000`. Local viewers can query its data sources. The connection
+to K3s uses HTTP on the private network. Keep the ports private. The local
+administrator password stays in the ignored `grafana/.env` file.
 
-- A cada 2 s, o Infinity consulta `GET /mtd` com um token. O Business Text desenha o último pedido concluído. A consulta não gera pedidos a `/average`. Os gráficos abaixo da tabela consultam o Prometheus do Incus, com recolha a cada 15 s e uma janela de visualização de cinco minutos.
-- **Active backend** usa `mtd_backend_active` quando o alvo `analytics` está acessível. Cada segmento azul mostra a variante observada na recolha. O instante exato de uma troca está em **Rotations**. O gráfico pode omitir mudanças entre recolhas.
-- **Client latency** apresenta a média e o percentil 95 estimado das consultas do cliente de monitorização em janelas móveis de um minuto. A média usa a soma das durações dividida pela contagem. O p95 usa os intervalos do histograma `client_request_duration_seconds`. Estes tempos incluem a comunicação com o proxy e excluem a leitura da referência.
-- A linha superior mostra a rota atual. Clica na imagem para ver a referência completa. O digest é o configurado na publicação, comum às réplicas da mesma versão. O painel não verifica assinaturas a cada pedido.
-- Em **Requests**, a coluna **Pod** mostra o sufixo do nome da réplica. Seleciona uma linha para ver o ID completo do pedido, o nome e UID do pod de Analytics, o digest e o pod do Storage. Uma seta indica uma segunda tentativa. O painel identifica a resposta final e deixa o pod em branco se nenhuma réplica respondeu. A duração é medida no proxy e a média é a devolvida pelo Analytics. **Back to live** retoma o fluxo.
-- **Storage** mostra **ID matched** quando o Storage devolveu o ID do mesmo pedido e o nome do seu pod. **Unconfirmed** indica uma resposta sem cache mas sem confirmação. **Cache** e **Fallback** identificam uma média em cache. **Skipped** assinala uma rejeição por quota. Para confirmar o evento em disco, [consulta os registos do Storage](../infra/incus/README.md#2-ver-um-pedido).
-- Em **Rotations**, consulta a origem, o destino e o motivo. Os totais por implementação contam as respostas do Analytics na janela de pedidos. O proxy retém em memória os últimos 180 pedidos GET e 24 mudanças. Reiniciar o pod limpa esta janela. Sem um pod pronto, a fonte fica indisponível.
-- Em **Supply chain**, **Deployed images** mostra a última verificação por imagem. **Security tests** separa a decisão observada do resultado do teste. O comando `./supply-chain/release check` atualiza ambas as tabelas via Pushgateway. A recolha pode demorar 15 s.
-
-Para alterar o desenho, edita [panel.js](grafana/panel.js) e [panel.css](grafana/panel.css), executa `python3 monitoring/grafana/dashboard.py` e atualiza o navegador após a leitura periódica do ficheiro pelo Grafana. Para parar apenas o Grafana, usa `docker compose -f monitoring/grafana/compose.yaml stop`. Para voltar a ligar usa `./monitoring/grafana/start`.
-
-### Validação por pedido
-
-Em **Requests**, seleciona uma linha para ver **Client check**, **Expected** e **Observed**. O cliente compara a resposta de `/average` com a média calculada a partir da soma e da contagem do Storage. Lê `/stats` antes e depois do pedido. Se os valores mudarem, a comparação fica inconclusiva.
-
-| Check | Significado |
+| View | What it shows |
 | --- | --- |
-| Pass | A média observada coincide com a referência arredondada a duas casas decimais. |
-| Fail | O cliente detetou uma média incorreta, uma resposta inválida ou um erro HTTP. |
-| N/A | Faltam medições, a referência está indisponível ou os dados mudaram. |
-| — | Não há validação para este ID ou o cliente está indisponível. O detalhe distingue os dois casos. |
+| **Requests** | Select a row to see the full ID, pod name and UID, configured image digest, Storage acknowledgement and client verdict. An arrow marks a retry. The row identifies the final responding pod. |
+| **Rotations** | Source, destination, timestamp and reason for each change. The proxy retains 180 reads and 24 changes in memory until restart. |
+| **Supply chain** | **Deployed images** shows the last check per running image. **Security tests** compares expected and observed decisions for isolated candidates. Allow one scrape interval after a [release check](../supply-chain/README.md). |
 
-O cliente guarda em memória as últimas 180 validações com ID. O proxy consulta o serviço interno `client-validation` ao servir `/mtd` e associa cada resultado pelo `X-Request-ID` completo. Um pedido manual fica sem validação. Uma falha de ligação sem ID entra nas métricas do cliente, sem ser atribuída a um pedido. Reiniciar o cliente limpa esta janela. Os IDs ficam nos [registos](../infra/incus/README.md#2-ver-um-pedido) e fora das etiquetas do Prometheus.
+The top label shows the current image even when an older request is
+selected. **Back to live** resumes the latest view. Every 2 s the Infinity
+data source queries the proxy's authenticated `/mtd` endpoint. Business Text
+renders the result. Refreshing this view does not send an `/average` request.
 
-### Gráficos do Prometheus
+**ID matched** means Storage returned the request ID and its pod name.
+**Unconfirmed** indicates a fresh read without that acknowledgement. **Cache**
+and **Fallback** identify cached responses, while **Skipped** marks a quota
+rejection. Use the [logs](../infra/incus/README.md#trace-a-request) for
+independent confirmation.
 
-- **Temperature · client checks** mostra os valores da última sonda em cada recolha. Para conferir um pedido específico, usa **Requests**.
-- **Requests and errors per second** apresenta taxas numa janela móvel de um minuto. O proxy conta cada `GET /average` concluído uma vez, mesmo com nova tentativa. **HTTP errors** inclui respostas 4xx e 5xx. **Client failures** inclui erros HTTP e de transporte, respostas inválidas e médias erradas. As séries podem incluir a mesma falha e não devem ser somadas.
-- **CPU usage** e **RAM usage** mostram millicores e memória em uso (working set em MiB) do proxy, Analytics, Storage e cliente. Analytics soma todas as réplicas de Flask, Go e Rust.
+### Client checks
 
-## Incus and K3s
+The monitoring client reads Storage before and after each query. With
+stable data, it compares the mean calculated from the sum and count to the
+response. The proxy joins the final result by full `X-Request-ID` through
+the internal `client-validation` Service. Only the last 180 checks with IDs
+are retained in memory. IDs stay in logs and out of Prometheus labels.
 
-Use `python3 monitoring/check.py --incus` from the repository root for the
-recovered cluster. The check queries the lab Prometheus at `10.171.72.21:9090`.
-It expects eight targets, four application health probes, the Kubernetes
-resource exporter, a fresh client measurement and agreement with Storage.
-Each environment has its own SQLite database.
+| Check | Interpretation |
+| --- | --- |
+| Pass | The observed mean agrees with the reference rounded to two decimal places |
+| Fail | Wrong mean, invalid response or HTTP error |
+| N/A | Missing data, changed data or an unavailable reference |
+| No verdict | No matching client check, as with a manual request, or the client is unavailable |
 
-In Incus the scrape interval is 15 seconds. The command `./infra/incus/integrar` selects
+### Reading the graphs
+
+Prometheus scrapes K3s every 15 s. The dashboard shows a five-minute window.
+
+- **Active backend** shows the variant seen at each scrape. Use the rotation
+  log for switches between samples.
+- **Client latency** uses a one-minute mean and a histogram estimate of p95.
+  Timing includes the proxy request and excludes reference reads.
+- **Temperature** shows the last sampled client check. To inspect one
+  specific read, select it in **Requests**.
+- **Requests and errors per second** counts each completed read once, including
+  retried reads. HTTP errors and client failures can overlap. Do not add them.
+- **CPU and RAM** show millicores and working set in MiB. Analytics includes
+  every replica of all three implementations.
+
+To modify the dashboard, edit [panel.js](grafana/panel.js) or
+[panel.css](grafana/panel.css), run `python3 monitoring/grafana/dashboard.py`,
+then refresh after provisioning. To stop only Grafana, use
+`docker compose -f monitoring/grafana/compose.yaml stop`.
+
+## K3s checks
+
+`python3 monitoring/check.py --incus` expects eight Prometheus targets,
+four health probes, the Kubernetes resource exporter, a fresh client
+measurement and agreement with Storage. The lab [Prometheus](http://10.171.72.21:9090/alerts)
+and Compose instances use different databases and scrape intervals.
+
+The [client updater](../infra/incus/update-client) installs
 `AnalyticsWrongAverage`, `ClientStalled`, `ClientRequestFailed` and
-`ClientValidationUnavailable` from [alerts.yml](config/alerts.yml). These are visible
-in [Prometheus](http://10.171.72.21:9090/alerts). The existing Wazuh bridge
-handles only `AnalyticsClientImpact` and `DNSPolicyRejections`. The installer
-also updates the two HTTP 429 rules in place, keeping the Incus alert labels
-and the 15-second hold time. The monitoring check verifies that both rules use
-the proxy counter and that every configured backend exports it. A rollback to
-a proxy without this metric leaves these rules without data and fails the check.
+`ClientValidationUnavailable` from [alerts.yml](config/alerts.yml).
+It updates both HTTP 429 rules while keeping the existing labels and
+15 s hold time. The Incus bridge forwards `AnalyticsClientImpact` and
+`DNSPolicyRejections` to Wazuh. A proxy without the per-backend rejection
+counter fails the monitoring check.
 
-## Alertas no Wazuh
+## Wazuh alerts
 
-No [Wazuh](https://10.171.72.186/), escolhe o intervalo da execução e procura por `rule.groups:incidents` para investigar falhas. Usa `rule.groups:security_tests` para consultar os ensaios e `rule.groups:operations` para acompanhar a atividade normal. Acrescenta `AND rule.groups:monitoring` para limitar os resultados a estas regras.
+In [Wazuh](https://10.171.72.186/), select the run interval and filter by
+`rule.groups:incidents`, `rule.groups:security_tests` or `rule.groups:operations`.
+Add `AND rule.groups:monitoring` to narrow the results.
 
-| Grupo | Evento | Nível | Regra |
+| Group | Event | Level | Rule |
 | --- | --- | ---: | --- |
-| `security_tests` | Rejeição esperada | 3 | 100301 |
-| `security_tests` | Resultado inesperado ou verificação incompleta | 5 | 100302 |
-| `operations` | Nova imagem aprovada e ativada | 3 | 100304 |
-| `operations` | Rotação programada | 3 | 100311 |
-| `operations` | Recuperação confirmada pelas sondas | 5 | 100312 |
-| `incidents` | Comutação por falha ou perda de alternativa | 8 | 100313, 100315 |
-| `incidents` | Imagem sem assinatura | 10 | 100305 |
-| `incidents` | Assinatura não autorizada ou média incorreta | 12 | 100306, 100307 |
-| `incidents` | Sem destino elegível | 14 | 100314 |
+| `security_tests` | Expected rejection | 3 | 100301 |
+| `security_tests` | Unexpected or incomplete result | 5 | 100302 |
+| `operations` | Approved image activated | 3 | 100304 |
+| `operations` | Scheduled switch | 3 | 100311 |
+| `operations` | Variant eligible again | 5 | 100312 |
+| `incidents` | Failover or loss of an alternative | 8 | 100313, 100315 |
+| `incidents` | Missing signature | 10 | 100305 |
+| `incidents` | Unauthorized signature or incorrect mean | 12 | 100306, 100307 |
+| `incidents` | No eligible route | 14 | 100314 |
 
-O agente do nó de trabalho recolhe os eventos `mtd_routing` do proxy. O comando de publicação escreve as decisões `image_release` no registo do agente de monitorização. Estes dois caminhos são independentes do Alertmanager. As [regras do Wazuh](../supply-chain/setup/wazuh.xml) usam o campo `kind` para separar os testes, mesmo quando falham. Repetir `./supply-chain/release verify` com sucesso não volta a anunciar a aprovação de uma versão.
+The worker agent collects `mtd_routing` events. Release decisions reach the
+monitoring agent as `image_release` events. Both paths operate independently
+of Alertmanager. The [rules](../supply-chain/setup/wazuh.xml) use `kind`
+to keep test failures separate from incidents. A successful verification
+of an existing release does not announce another approval.
 
-Para confirmar a separação, executa `./supply-chain/release check`. São esperados quatro eventos da regra `100301`. O caso de 95 °C fica isolado do tráfego de clientes. Se faltar um evento no painel, compara o ficheiro `/var/ossec/logs/alerts/alerts.json` do gestor com o estado do indexador.
+A successful `./supply-chain/release check` should generate four events
+for rule 100301. If a record is missing from the dashboard, compare the
+manager's `/var/ossec/logs/alerts/alerts.json` with the indexer status.
 
 ## Docker Compose measurements
 

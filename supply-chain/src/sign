@@ -16,9 +16,9 @@ role = {"proxy":"infrastructure","go-untrusted":"test","proxy-cross":"analytics"
 print(label, "·", role, "·", digest[7:19], flush=True)
 if label not in NAMES:
     print("Isolated test only. Ineligible for promotion.")
-print("Aprovar esta versão de " + label + "? [s/N] ", end="", flush=True)
+print("Approve this release of " + label + "? [y/N] ", end="", flush=True)
 if sys.stdin.readline().strip().lower() not in ("y", "yes", "s", "sim"):
-    sys.exit("Versão não aprovada")
+    sys.exit("Release declined")
 host = "signing-server"
 if run(INCUS,"config","get",host,"user.purpose") != "supply-chain":
     sys.exit("Unmanaged instance")
@@ -53,4 +53,4 @@ except sp.CalledProcessError as err:
     sys.exit(err.stderr[-900:])
 finally:
     run(INCUS,"stop",host,"--timeout","45")
-print("Assinada", label)
+print("Signed", label)

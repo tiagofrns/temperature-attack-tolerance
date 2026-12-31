@@ -16,7 +16,7 @@ CMD ["python", "/app/storage.py"]
 DOCKER
     ;;
   deploy)
-    id=${2:?Indica o ID completo da imagem local aprovada}
+    id=${2:?Provide the full ID of the approved local image}
     [[ "$id" =~ ^sha256:[a-f0-9]{64}$ ]]
     sha256sum apps/pipeline/storage.py | sed 's#  apps/pipeline/#  /app/#' |
       docker run -i --rm --network none --read-only --entrypoint sha256sum "$id" --check -
@@ -39,5 +39,5 @@ DOCKER
       fi
     fi
     ;;
-  *) echo "Uso: $0 build | deploy sha256:..." >&2; exit 2 ;;
+  *) echo "Usage: $0 build | deploy sha256:..." >&2; exit 2 ;;
 esac

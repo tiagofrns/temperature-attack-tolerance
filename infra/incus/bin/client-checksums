@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-# A imagem Flask é verificada no seu próprio Deployment, separado do cliente.
+# Check Flask in its own Deployment, separately from the monitoring client.
 sha256sum monitoring/resource_exporter.py monitoring/client.py |
   sed -E 's#  .*/#  /app/#'

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/infra/incus"
 export PATH="$PWD/bin:$PATH"
 exec 9>.lab.lock
-flock -n 9 || { echo "Já existe uma operação em curso."; exit 1; }
+flock -n 9 || { echo "Another lab operation is in progress."; exit 1; }
 state() { incus list "$1" -f csv -c ns | awk -F, -v c="$1" '$1==c {print $2}'; }
 avail() { awk '/MemAvailable:/{print int($2/1024)}' /proc/meminfo; }
 space() { df -BM --output=avail / |tail -1|tr -dc '0-9'; }
@@ -11,27 +11,27 @@ start() {
  local name=$1 needed=$2 current
  current=$(state "$name")
  [[ $current == RUNNING ]] && return 0
- [[ $current == STOPPED ]] || { echo "$name em estado $current. Verifica antes de continuar."; return 1; }
+ [[ $current == STOPPED ]] || { echo "$name is in state $current. Check it before continuing."; return 1; }
  if (( $(avail) < needed + 1536 || $(space) < 12288 )); then
-  echo "Arranque de $name suspenso. Disponíveis $(avail) MiB de RAM e $(space) MiB de disco."
-  echo "Os contentores já ligados continuam ativos."
+  echo "Cannot start $name. Available memory: $(avail) MiB. Free disk: $(space) MiB."
+  echo "Other running containers remain active."
   return 1
  fi
- echo "A iniciar $name"
+ echo "Starting $name"
  incus start "$name"
  for i in {1..30}; do if incus exec "$name" -- test -S /run/dbus/system_bus_socket; then break; fi; sleep 1; done
  incus exec "$name" -- timeout 45 systemctl is-system-running --wait || true
 }
 stop() {
  if [[ $(state "$1") == RUNNING ]]; then
-  echo "A desligar $1"
+  echo "Stopping $1"
   incus stop "$1" --timeout 150
  fi
 }
 health() {
  incus list -c ns4m
  df -h / |tail -1
- echo "RAM disponível $(avail) MiB"
+ echo "Available memory: $(avail) MiB"
  if [[ $(state k3s-master) == RUNNING ]]; then
   incus exec k3s-master -- k3s kubectl --request-timeout=8s get nodes || true
   incus exec k3s-master -- k3s kubectl --request-timeout=8s -n core get deployments || true
@@ -43,11 +43,11 @@ health() {
   curl --noproxy '*' -ksL -o /dev/null --max-time 4 -w "$url  HTTP %{http_code}\n" "$url" || true
  done
 }
-case "${1:-estado}" in
- estado) health;;
- integrar) ./integrar;;
+case "${1:-status}" in
+ status|estado) health;;
+ update-client|integrar) ./update-client "${@:2}";;
  proxy) ./proxy "${2:-random}";;
- verificar) ./verificar;;
+ verify|verificar) ./verify;;
  app)
   start oci-registry 256
   start k3s-master 1536
@@ -61,9 +61,9 @@ case "${1:-estado}" in
  monitor) start prometheus-container 640;;
  wazuh) start wazuh-container 3072;;
  dns) start dns-server-container 384;;
- correio) start mail-container 896;;
- parar)
+ mail|correio) start mail-container 896;;
+ stop|parar)
   for c in smtp-client dns-fake-site dns-server-container mail-container docker prometheus-container k3s-node1 k3s-security k3s-master oci-registry wazuh-container; do stop "$c"; done
   ;;
- *) echo "Usa ./lab {estado|integrar|proxy|verificar|app|monitor|wazuh|dns|correio|parar}"; exit 2;;
+ *) echo "Usage: ./lab {status|update-client|proxy|verify|app|monitor|wazuh|dns|mail|stop}"; exit 2;;
 esac

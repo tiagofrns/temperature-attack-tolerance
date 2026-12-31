@@ -6,7 +6,7 @@ image="docker.io/library/$tag"
 docker image tag "$id" "$tag"
 for node in k3s-master k3s-node1; do
  if ! incus exec "$node" -- k3s crictl inspecti -o go-template --template '{{.status.id}}' "$image" 2>/dev/null | grep -Fx "$id" >/dev/null; then
-  echo "A importar $tag em $node"
+  echo "Importing $tag on $node"
   docker image save "$tag" | incus exec "$node" -- k3s ctr images import --no-unpack - >/dev/null
  fi
  incus exec "$node" -- k3s crictl inspecti -o go-template --template '{{.status.id}}' "$image" | grep -Fx "$id"

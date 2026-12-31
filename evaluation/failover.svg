@@ -232,10 +232,10 @@ L 397.569662 235.307643
 " clip-path="url(#pdea3f71347)" style="fill: none; stroke: #d9e0e6; stroke-width: 0.75; stroke-linecap: square"/>
    </g>
    <g id="text_9">
-    <text style="fill: #182838; font: 700 10px 'DejaVu Sans'; text-anchor: start" x="29.376623" y="129.6864" transform="rotate(-0 29.376623 129.6864)">Paragem abrupta</text>
+    <text style="fill: #182838; font: 700 10px 'DejaVu Sans'; text-anchor: start" x="29.376623" y="129.6864" transform="rotate(-0 29.376623 129.6864)">Crash</text>
    </g>
    <g id="text_10">
-    <text style="fill: #182838; font: 9.6px 'DejaVu Sans'; text-anchor: end" x="124.394182" y="159.998106" transform="rotate(-0 124.394182 159.998106)">Fixo em Flask</text>
+    <text style="fill: #182838; font: 9.6px 'DejaVu Sans'; text-anchor: end" x="124.394182" y="159.998106" transform="rotate(-0 124.394182 159.998106)">Fixed Flask</text>
    </g>
    <g id="text_11">
     <text style="fill: #182838; font: 700 9.6px 'DejaVu Sans'; text-anchor: start" x="365.747391" y="159.998106" transform="rotate(-0 365.747391 159.998106)">608</text>
@@ -253,10 +253,10 @@ L 397.569662 235.307643
     <text style="fill: #182838; font: 700 9.6px 'DejaVu Sans'; text-anchor: start" x="138.124556" y="217.838311" transform="rotate(-0 138.124556 217.838311)">0</text>
    </g>
    <g id="text_16">
-    <text style="fill: #182838; font: 700 10px 'DejaVu Sans'; text-anchor: start" x="29.376623" y="239.394179" transform="rotate(-0 29.376623 239.394179)">Suspensão</text>
+    <text style="fill: #182838; font: 700 10px 'DejaVu Sans'; text-anchor: start" x="29.376623" y="239.394179" transform="rotate(-0 29.376623 239.394179)">Stall</text>
    </g>
    <g id="text_17">
-    <text style="fill: #182838; font: 9.6px 'DejaVu Sans'; text-anchor: end" x="124.394182" y="260.589766" transform="rotate(-0 124.394182 260.589766)">Fixo em Flask</text>
+    <text style="fill: #182838; font: 9.6px 'DejaVu Sans'; text-anchor: end" x="124.394182" y="260.589766" transform="rotate(-0 124.394182 260.589766)">Fixed Flask</text>
    </g>
    <g id="text_18">
     <text style="fill: #182838; font: 700 9.6px 'DejaVu Sans'; text-anchor: start" x="307.718543" y="260.589766" transform="rotate(-0 307.718543 260.589766)">453</text>
@@ -274,7 +274,7 @@ L 397.569662 235.307643
     <text style="fill: #182838; font: 700 9.6px 'DejaVu Sans'; text-anchor: start" x="190.537709" y="318.42997" transform="rotate(-0 190.537709 318.42997)">140</text>
    </g>
    <g id="text_23">
-    <text style="fill: #182838; font: 700 11px 'DejaVu Sans'; text-anchor: start" x="133.632" y="102.912" transform="rotate(-0 133.632 102.912)">Pedidos perdidos em 1 200</text>
+    <text style="fill: #182838; font: 700 11px 'DejaVu Sans'; text-anchor: start" x="133.632" y="102.912" transform="rotate(-0 133.632 102.912)">Lost reads out of 1,200</text>
    </g>
    <g id="legend_1">
     <g id="patch_15">
@@ -297,7 +297,7 @@ z
 " style="fill: #df982c; stroke: #df982c; stroke-linejoin: miter"/>
     </g>
     <g id="text_25">
-     <text style="fill: #182838; font: 9px 'DejaVu Sans'; text-anchor: start" x="217.445119" y="384.708994" transform="rotate(-0 217.445119 384.708994)">Tempo limite de 3 s excedido</text>
+     <text style="fill: #182838; font: 9px 'DejaVu Sans'; text-anchor: start" x="217.445119" y="384.708994" transform="rotate(-0 217.445119 384.708994)">3 s client timeout</text>
     </g>
    </g>
   </g>
@@ -445,7 +445,7 @@ z
     </g>
    </g>
    <g id="text_33">
-    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="159.970513" transform="rotate(-0 752.565818 159.970513)">10,203 s</text>
+    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="159.970513" transform="rotate(-0 752.565818 159.970513)">10.203 s</text>
    </g>
    <g id="PathCollection_2">
     <g clip-path="url(#p36b50b19de)">
@@ -454,7 +454,7 @@ z
     </g>
    </g>
    <g id="text_34">
-    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="188.890615" transform="rotate(-0 752.565818 188.890615)">36,0 ms</text>
+    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="188.890615" transform="rotate(-0 752.565818 188.890615)">36.0 ms</text>
    </g>
    <g id="PathCollection_3">
     <g clip-path="url(#p36b50b19de)">
@@ -463,7 +463,7 @@ z
     </g>
    </g>
    <g id="text_35">
-    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="217.810717" transform="rotate(-0 752.565818 217.810717)">32,4 ms</text>
+    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="217.810717" transform="rotate(-0 752.565818 217.810717)">32.4 ms</text>
    </g>
    <g id="PathCollection_4">
     <g clip-path="url(#p36b50b19de)">
@@ -472,7 +472,7 @@ z
     </g>
    </g>
    <g id="text_36">
-    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="260.562172" transform="rotate(-0 752.565818 260.562172)">7,560 s</text>
+    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="260.562172" transform="rotate(-0 752.565818 260.562172)">7.560 s</text>
    </g>
    <g id="PathCollection_5">
     <g clip-path="url(#p36b50b19de)">
@@ -481,7 +481,7 @@ z
     </g>
    </g>
    <g id="text_37">
-    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="289.482274" transform="rotate(-0 752.565818 289.482274)">2,354 s</text>
+    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="289.482274" transform="rotate(-0 752.565818 289.482274)">2.354 s</text>
    </g>
    <g id="PathCollection_6">
     <g clip-path="url(#p36b50b19de)">
@@ -490,13 +490,13 @@ z
     </g>
    </g>
    <g id="text_38">
-    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="318.402376" transform="rotate(-0 752.565818 318.402376)">2,360 s</text>
+    <text style="fill: #182838; font: 700 9.5px 'DejaVu Sans'; text-anchor: start" x="752.565818" y="318.402376" transform="rotate(-0 752.565818 318.402376)">2.360 s</text>
    </g>
    <g id="text_39">
-    <text style="fill: #4a5a69; font: 9px 'DejaVu Sans'; text-anchor: start" x="479.390338" y="386.169984" transform="rotate(-0 479.390338 386.169984)">O ponto cheio indica a mediana e a linha liga os extremos.</text>
+    <text style="fill: #4a5a69; font: 9px 'DejaVu Sans'; text-anchor: start" x="479.390338" y="386.169984" transform="rotate(-0 479.390338 386.169984)">Dot: median. Line: range across three trials.</text>
    </g>
    <g id="text_40">
-    <text style="fill: #182838; font: 700 11px 'DejaVu Sans'; text-anchor: start" x="479.390338" y="102.912" transform="rotate(-0 479.390338 102.912)">Tempo até à primeira resposta correta (s)</text>
+    <text style="fill: #182838; font: 700 11px 'DejaVu Sans'; text-anchor: start" x="479.390338" y="102.912" transform="rotate(-0 479.390338 102.912)">Time to first correct response (s)</text>
    </g>
    <g id="PathCollection_7">
     <defs>
@@ -543,10 +543,10 @@ z
    </g>
   </g>
   <g id="text_41">
-   <text style="fill: #182838; font: 700 16px 'DejaVu Sans'; text-anchor: start" x="26.7264" y="28.728" transform="rotate(-0 26.7264 28.728)">Falha da variante ativa sob carga</text>
+   <text style="fill: #182838; font: 700 16px 'DejaVu Sans'; text-anchor: start" x="26.7264" y="28.728" transform="rotate(-0 26.7264 28.728)">Active backend failure under load</text>
   </g>
   <g id="text_42">
-   <text style="fill: #4a5a69; font: 10px 'DejaVu Sans'; text-anchor: start" x="26.7264" y="53.352" transform="rotate(-0 26.7264 53.352)">Docker Compose    /    GET /average    /    20 pedidos por segundo    /    3 ensaios de 400 pedidos por cenário</text>
+   <text style="fill: #4a5a69; font: 10px 'DejaVu Sans'; text-anchor: start" x="26.7264" y="53.352" transform="rotate(-0 26.7264 53.352)">Docker Compose    /    GET /average    /    20 reads per second    /    3 trials of 400 reads per condition</text>
   </g>
  </g>
  <defs>
